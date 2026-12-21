@@ -1,31 +1,38 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowRight,
   Award,
   Bookmark,
   CheckCircle2,
   Clock,
-  Filter,
+  EyeOff,
+  HelpCircle,
   ListChecks,
   RotateCcw,
   Send,
   ShieldCheck,
+  Sparkles,
   X,
 } from 'lucide-react';
 import type {
   AnyQuestion,
   AttemptRecord,
   ExamData,
+  ExamId,
   McqOption,
   PracticeMode,
   UserAnswerState,
+  WorkspaceViewMode,
 } from '../types/exam';
 import { QuestionCard } from './QuestionCard';
 import { computeExamScore, createEmptyAnswers, formatScoreVi } from '../utils/grading';
 
 interface ExamWorkspaceProps {
+  exams?: ExamData[];
   exam: ExamData;
   mode: PracticeMode;
+  initialViewMode?: WorkspaceViewMode;
   initialAnswers: UserAnswerState;
   initialElapsedSeconds: number;
   startedAt: number;
@@ -34,6 +41,7 @@ interface ExamWorkspaceProps {
   onlyQuestionIds?: string[];
   isTeacherReview?: boolean;
   reviewStudentLabel?: string;
+  onSwitchExam?: (examId: ExamId, viewMode: WorkspaceViewMode) => void;
   onAnswersChange: (answers: UserAnswerState, elapsedSeconds: number) => void;
   onSubmitAttempt: (record: AttemptRecord) => void;
   onUpdateSubmittedAttempt: (record: AttemptRecord) => void;
@@ -68,8 +76,10 @@ function formatTimer(seconds: number): string {
 }
 
 export const ExamWorkspace: React.FC<ExamWorkspaceProps> = ({
+  exams,
   exam,
   mode,
+  initialViewMode,
   initialAnswers,
   initialElapsedSeconds,
   startedAt,
@@ -78,16 +88,21 @@ export const ExamWorkspace: React.FC<ExamWorkspaceProps> = ({
   onlyQuestionIds,
   isTeacherReview = false,
   reviewStudentLabel,
+  onSwitchExam,
   onAnswersChange,
   onSubmitAttempt,
   onUpdateSubmittedAttempt,
   onRestartExam,
   onBackHome,
 }) => {
+  const defaultViewMode: WorkspaceViewMode =
+    initialViewMode ?? (mode === 'practice' && !submittedAttempt ? 'single' : 'all');
   const [answers, setAnswers] = useState<UserAnswerState>(initialAnswers);
   const [elapsed, setElapsed] = useState<number>(initialElapsedSeconds);
   const [submitted, setSubmitted] = useState<boolean>(Boolean(submittedAttempt));
   const [partFilter, setPartFilter] = useState<PartFilter>('all');
+  const [viewMode, setViewMode] = useState<WorkspaceViewMode>(defaultViewMode);
+  const [activeQuestionId, setActiveQuestionId] = useState<string>('');
   const [mobilePaletteOpen, setMobilePaletteOpen] = useState(false);
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
 
@@ -97,6 +112,8 @@ export const ExamWorkspace: React.FC<ExamWorkspaceProps> = ({
     setElapsed(initialElapsedSeconds);
     setSubmitted(Boolean(submittedAttempt));
     setPartFilter('all');
+    setActiveQuestionId('');
+    setViewMode(initialViewMode ?? (mode === 'practice' && !submittedAttempt ? 'single' : 'all'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exam.id, startedAt]);
 
@@ -295,8 +312,47 @@ export const ExamWorkspace: React.FC<ExamWorkspaceProps> = ({
     });
   }, [allQuestions, partFilter, answers.flagged, breakdown.wrongQuestionIds]);
 
+  const currentQuestion = useMemo(() => {
+    if (filteredQuestions.length === 0) return null;
+    if (activeQuestionId) {
+      const found = filteredQuestions.find((q) => q.id === activeQuestionId);
+      if (found) return found;
+    }
+    return filteredQuestions[0];
+  }, [filteredQuestions, activeQuestionId]);
+
+  const currentIndex = useMemo(() => {
+    if (!currentQuestion) return -1;
+    return filteredQuestions.findIndex((q) => q.id === currentQuestion.id);
+  }, [filteredQuestions, currentQuestion]);
+
+  const selectPartFilter = (nextPart: PartFilter) => {
+    setPartFilter(nextPart);
+    setActiveQuestionId('');
+  };
+
+  const handlePrevQuestion = () => {
+    if (currentIndex > 0) {
+      setActiveQuestionId(filteredQuestions[currentIndex - 1].id);
+    }
+  };
+
+  const handleNextQuestion = () => {
+    if (currentIndex >= 0 && currentIndex < filteredQuestions.length - 1) {
+      setActiveQuestionId(filteredQuestions[currentIndex + 1].id);
+    }
+  };
+
   const jumpToQuestion = (qId: string) => {
     setMobilePaletteOpen(false);
+    if (viewMode === 'single') {
+      const inCurrentFilter = filteredQuestions.some((q) => q.id === qId);
+      if (!inCurrentFilter) {
+        setPartFilter('all');
+      }
+      setActiveQuestionId(qId);
+      return;
+    }
     const el = document.getElementById(`q-${qId}`);
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -356,6 +412,7 @@ export const ExamWorkspace: React.FC<ExamWorkspaceProps> = ({
                 const isWrong =
                   revealed && q.part !== 4 && breakdown.wrongQuestionIds.includes(q.id);
                 const isRight = revealed && q.part !== 4 && !isWrong;
+                const isCurrent = viewMode === 'single' && currentQuestion?.id === q.id;
 
                 let cls = 'border-slate-200 bg-white text-slate-700 hover:border-indigo-400';
                 if (isRight) {
@@ -364,6 +421,9 @@ export const ExamWorkspace: React.FC<ExamWorkspaceProps> = ({
                   cls = 'border-rose-400 bg-rose-50 text-rose-700';
                 } else if (done) {
                   cls = 'border-indigo-600 bg-indigo-600 text-white';
+                }
+                if (isCurrent) {
+                  cls += ' ring-2 ring-indigo-400 ring-offset-1';
                 }
 
                 return (
@@ -461,13 +521,16 @@ export const ExamWorkspace: React.FC<ExamWorkspaceProps> = ({
               {mode === 'exam' ? formatTimer(remainingSeconds) : formatTimer(elapsed)}
             </div>
 
-            {/* Mobile Palette Button */}
+            {/* Question Palette Drawer Trigger */}
             <button
               type="button"
               onClick={() => setMobilePaletteOpen(true)}
-              className="lg:hidden inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer"
+              className={`${
+                viewMode === 'single' ? 'inline-flex' : 'lg:hidden inline-flex'
+              } items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer`}
             >
               <ListChecks className="w-4 h-4 text-indigo-600" />
+              <span className="hidden sm:inline">Bảng câu</span>
               <span>
                 {breakdown.answeredCount}/{allQuestions.length}
               </span>
@@ -496,172 +559,336 @@ export const ExamWorkspace: React.FC<ExamWorkspaceProps> = ({
         </div>
       </header>
 
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 pt-6">
-        {/* Submitted Result Summary Banner */}
-        {submitted && (
-          <section className="mb-6 rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 via-white to-indigo-50 p-5 sm:p-6 shadow-sm">
-            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
-              <div>
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800 mb-2">
-                  <Award className="w-4 h-4" />
-                  Đã hoàn thành bài làm • Thời gian: {formatTimer(elapsed)}
+      {(() => {
+        const canSwitchExam =
+          Boolean(exams && exams.length > 0 && onSwitchExam) &&
+          mode === 'practice' &&
+          !submitted &&
+          !isTeacherReview &&
+          !onlyQuestionIds;
+        const examOptions = exams && exams.length > 0 ? exams : [exam];
+        const isCurrentRevealed = currentQuestion
+          ? submitted || (mode === 'practice' && Boolean(answers.checkedInPractice[currentQuestion.id]))
+          : false;
+
+        return (
+          <div className={`${viewMode === 'single' ? 'max-w-5xl' : 'max-w-7xl'} mx-auto px-3 sm:px-6 pt-5`}>
+            {/* Submitted Result Summary Banner */}
+            {submitted && (
+              <section className="mb-5 rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 via-white to-indigo-50 p-5 sm:p-6 shadow-sm">
+                <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
+                  <div>
+                    <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800 mb-2">
+                      <Award className="w-4 h-4" />
+                      Đã hoàn thành bài làm • Thời gian: {formatTimer(elapsed)}
+                    </div>
+                    <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
+                      {reviewStudentLabel ? `Tổng điểm (${reviewStudentLabel}): ` : 'Tổng điểm của em: '}
+                      <span className="text-emerald-600">{formatScoreVi(breakdown.totalScore)}</span> /
+                      10,0 điểm
+                    </h2>
+                    <p className="mt-1 text-xs sm:text-sm text-slate-600">
+                      Điểm tự động (Phần I, II, III):{' '}
+                      <strong>{formatScoreVi(breakdown.autoGradedScore)}/7,0</strong> • Điểm tự luận{' '}
+                      {isTeacherReview ? 'giáo viên chấm' : 'tự chấm'} (Phần IV):{' '}
+                      <strong>{formatScoreVi(breakdown.part4Score)}/3,0</strong> (Tích chọn các ý barem
+                      ở Phần IV bên dưới để cập nhật tổng điểm).
+                    </p>
+                  </div>
+
+                  {!isTeacherReview && (
+                    <div className="flex flex-wrap gap-2.5 shrink-0">
+                      {breakdown.wrongQuestionIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => onRestartExam(breakdown.wrongQuestionIds)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white px-4 py-2.5 text-xs sm:text-sm font-bold shadow-xs cursor-pointer"
+                        >
+                          <RotateCcw className="w-4 h-4" />
+                          Làm lại {breakdown.wrongQuestionIds.length} câu chưa đúng
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onRestartExam()}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white hover:bg-indigo-50 text-indigo-700 px-4 py-2.5 text-xs sm:text-sm font-bold cursor-pointer"
+                      >
+                        <RotateCcw className="w-4 h-4" />
+                        Luyện lại cả đề
+                      </button>
+                    </div>
+                  )}
                 </div>
-                <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
-                  {reviewStudentLabel ? `Tổng điểm (${reviewStudentLabel}): ` : 'Tổng điểm của em: '}
-                  <span className="text-emerald-600">{formatScoreVi(breakdown.totalScore)}</span> /
-                  10,0 điểm
-                </h2>
-                <p className="mt-1 text-xs sm:text-sm text-slate-600">
-                  Điểm tự động (Phần I, II, III):{' '}
-                  <strong>{formatScoreVi(breakdown.autoGradedScore)}/7,0</strong> • Điểm tự luận{' '}
-                  {isTeacherReview ? 'giáo viên chấm' : 'tự chấm'} (Phần IV):{' '}
-                  <strong>{formatScoreVi(breakdown.part4Score)}/3,0</strong> (Tích chọn các ý barem
-                  ở Phần IV bên dưới để cập nhật tổng điểm).
-                </p>
+
+                <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="rounded-xl bg-white border border-slate-200 p-3">
+                    <div className="text-[11px] font-semibold text-slate-500">Phần I (12 câu)</div>
+                    <div className="text-lg font-extrabold text-slate-900 mt-0.5">
+                      {formatScoreVi(breakdown.part1Score)} / 3,0đ
+                    </div>
+                    <div className="text-[11px] text-emerald-700 font-medium">
+                      Đúng {breakdown.part1CorrectCount}/12 câu
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-white border border-slate-200 p-3">
+                    <div className="text-[11px] font-semibold text-slate-500">Phần II (Đúng/Sai)</div>
+                    <div className="text-lg font-extrabold text-slate-900 mt-0.5">
+                      {formatScoreVi(breakdown.part2Score)} / 2,0đ
+                    </div>
+                    <div className="text-[11px] text-emerald-700 font-medium">
+                      Đúng {breakdown.part2SubCorrectCount}/8 ý
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-white border border-slate-200 p-3">
+                    <div className="text-[11px] font-semibold text-slate-500">Phần III (Trả lời ngắn)</div>
+                    <div className="text-lg font-extrabold text-slate-900 mt-0.5">
+                      {formatScoreVi(breakdown.part3Score)} / 2,0đ
+                    </div>
+                    <div className="text-[11px] text-emerald-700 font-medium">
+                      Đúng {breakdown.part3CorrectCount}/4 câu
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-white border border-slate-200 p-3">
+                    <div className="text-[11px] font-semibold text-slate-500">Phần IV (Tự luận)</div>
+                    <div className="text-lg font-extrabold text-indigo-700 mt-0.5">
+                      {formatScoreVi(breakdown.part4Score)} / 3,0đ
+                    </div>
+                    <div className="text-[11px] text-slate-500 font-medium">Tự chấm theo barem</div>
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {/* Compact Filter & Selector Card */}
+            <section className="mb-5 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs space-y-3.5">
+              {/* Row 1: 3 Dropdowns */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label
+                    htmlFor="ws-select-exam"
+                    className="block text-xs font-bold text-slate-700 mb-1.5"
+                  >
+                    Chọn đề ôn tập
+                  </label>
+                  <select
+                    id="ws-select-exam"
+                    value={exam.id}
+                    disabled={!canSwitchExam}
+                    onChange={(e) => {
+                      if (canSwitchExam && onSwitchExam) {
+                        onSwitchExam(e.target.value as ExamId, viewMode);
+                      }
+                    }}
+                    className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:bg-slate-50 disabled:text-slate-600 cursor-pointer disabled:cursor-default truncate"
+                  >
+                    {examOptions.map((ex) => {
+                      const totalQ =
+                        ex.part1.length + ex.part2.length + ex.part3.length + ex.part4.length;
+                      return (
+                        <option key={ex.id} value={ex.id}>
+                          {ex.code.replace('ĐỀ SỐ ', 'Đề số ')} · {totalQ} câu
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="ws-select-filter"
+                    className="block text-xs font-bold text-slate-700 mb-1.5"
+                  >
+                    Bộ lọc câu hỏi
+                  </label>
+                  <select
+                    id="ws-select-filter"
+                    value={partFilter}
+                    onChange={(e) => selectPartFilter(e.target.value as PartFilter)}
+                    className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 cursor-pointer truncate"
+                  >
+                    <option value="all">Tất cả ({allQuestions.length} câu)</option>
+                    <option value="1">
+                      Phần I · Trắc nghiệm ({allQuestions.filter((q) => q.part === 1).length})
+                    </option>
+                    <option value="2">
+                      Phần II · Đúng/Sai ({allQuestions.filter((q) => q.part === 2).length})
+                    </option>
+                    <option value="3">
+                      Phần III · Trả lời ngắn ({allQuestions.filter((q) => q.part === 3).length})
+                    </option>
+                    <option value="4">
+                      Phần IV · Tự luận ({allQuestions.filter((q) => q.part === 4).length})
+                    </option>
+                    <option value="flagged">
+                      Đã đánh dấu ({Object.values(answers.flagged).filter(Boolean).length})
+                    </option>
+                    {submitted && (
+                      <option value="wrong">
+                        Chưa đúng ({breakdown.wrongQuestionIds.length})
+                      </option>
+                    )}
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="ws-select-question"
+                    className="block text-xs font-bold text-slate-700 mb-1.5"
+                  >
+                    Chọn câu hỏi
+                  </label>
+                  <select
+                    id="ws-select-question"
+                    value={currentQuestion?.id ?? ''}
+                    disabled={filteredQuestions.length === 0}
+                    onChange={(e) => {
+                      const qId = e.target.value;
+                      if (viewMode === 'single') {
+                        setActiveQuestionId(qId);
+                      } else {
+                        jumpToQuestion(qId);
+                      }
+                    }}
+                    className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 cursor-pointer disabled:bg-slate-50 truncate"
+                  >
+                    {filteredQuestions.length === 0 ? (
+                      <option value="">Không có câu phù hợp</option>
+                    ) : (
+                      filteredQuestions.map((q) => {
+                        const pShort =
+                          q.part === 1
+                            ? 'P.I'
+                            : q.part === 2
+                              ? 'P.II'
+                              : q.part === 3
+                                ? 'P.III'
+                                : 'P.IV';
+                        const mark = isQuestionAnswered(q) ? ' ✓' : '';
+                        return (
+                          <option key={q.id} value={q.id}>
+                            Câu {q.number} ({pShort}) · {q.topic}
+                            {mark}
+                          </option>
+                        );
+                      })
+                    )}
+                  </select>
+                </div>
               </div>
 
-              {!isTeacherReview && (
-                <div className="flex flex-wrap gap-2.5 shrink-0">
-                  {breakdown.wrongQuestionIds.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => onRestartExam(breakdown.wrongQuestionIds)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white px-4 py-2.5 text-xs sm:text-sm font-bold shadow-xs cursor-pointer"
-                    >
-                      <RotateCcw className="w-4 h-4" />
-                      Làm lại {breakdown.wrongQuestionIds.length} câu chưa đúng
-                    </button>
-                  )}
+              {/* Row 2: Part Pills + View Mode Toggle */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'all', label: `Tất cả (${allQuestions.length})` },
+                      { id: '1', label: 'Phần I · Trắc nghiệm' },
+                      { id: '2', label: 'Phần II · Đúng/Sai' },
+                      { id: '3', label: 'Phần III · Trả lời ngắn' },
+                      { id: '4', label: 'Phần IV · Tự luận' },
+                    ] as Array<{ id: PartFilter; label: string }>
+                  ).map((tab) => {
+                    const isActive = partFilter === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => selectPartFilter(tab.id)}
+                        className={`rounded-xl px-2.5 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                          isActive
+                            ? 'bg-indigo-600 text-white shadow-2xs'
+                            : 'bg-indigo-50/80 text-indigo-700 hover:bg-indigo-100'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5 shrink-0">
                   <button
                     type="button"
-                    onClick={() => onRestartExam()}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white hover:bg-indigo-50 text-indigo-700 px-4 py-2.5 text-xs sm:text-sm font-bold cursor-pointer"
+                    onClick={() => setViewMode('single')}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                      viewMode === 'single'
+                        ? 'bg-white text-indigo-700 shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
                   >
-                    <RotateCcw className="w-4 h-4" />
-                    Luyện lại cả đề
+                    Từng câu
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('all')}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                      viewMode === 'all'
+                        ? 'bg-white text-indigo-700 shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Cả đề
                   </button>
                 </div>
-              )}
-            </div>
+              </div>
 
-            <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="rounded-xl bg-white border border-slate-200 p-3">
-                <div className="text-[11px] font-semibold text-slate-500">Phần I (12 câu)</div>
-                <div className="text-lg font-extrabold text-slate-900 mt-0.5">
-                  {formatScoreVi(breakdown.part1Score)} / 3,0đ
-                </div>
-                <div className="text-[11px] text-emerald-700 font-medium">
-                  Đúng {breakdown.part1CorrectCount}/12 câu
-                </div>
-              </div>
-              <div className="rounded-xl bg-white border border-slate-200 p-3">
-                <div className="text-[11px] font-semibold text-slate-500">Phần II (Đúng/Sai)</div>
-                <div className="text-lg font-extrabold text-slate-900 mt-0.5">
-                  {formatScoreVi(breakdown.part2Score)} / 2,0đ
-                </div>
-                <div className="text-[11px] text-emerald-700 font-medium">
-                  Đúng {breakdown.part2SubCorrectCount}/8 ý
-                </div>
-              </div>
-              <div className="rounded-xl bg-white border border-slate-200 p-3">
-                <div className="text-[11px] font-semibold text-slate-500">Phần III (Trả lời ngắn)</div>
-                <div className="text-lg font-extrabold text-slate-900 mt-0.5">
-                  {formatScoreVi(breakdown.part3Score)} / 2,0đ
-                </div>
-                <div className="text-[11px] text-emerald-700 font-medium">
-                  Đúng {breakdown.part3CorrectCount}/4 câu
-                </div>
-              </div>
-              <div className="rounded-xl bg-white border border-slate-200 p-3">
-                <div className="text-[11px] font-semibold text-slate-500">Phần IV (Tự luận)</div>
-                <div className="text-lg font-extrabold text-indigo-700 mt-0.5">
-                  {formatScoreVi(breakdown.part4Score)} / 3,0đ
-                </div>
-                <div className="text-[11px] text-slate-500 font-medium">Tự chấm theo barem</div>
-              </div>
-            </div>
-          </section>
-        )}
+              {/* Row 3: Breadcrumb & Quick Reset */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-slate-600 pt-0.5">
+                {viewMode === 'single' && currentQuestion ? (
+                  <span>
+                    {exam.code.replace('ĐỀ SỐ ', 'Đề số ')} · Phần{' '}
+                    {currentQuestion.part === 1
+                      ? 'I'
+                      : currentQuestion.part === 2
+                        ? 'II'
+                        : currentQuestion.part === 3
+                          ? 'III'
+                          : 'IV'}{' '}
+                    · Câu {currentIndex + 1}/{filteredQuestions.length} · Đã làm{' '}
+                    <strong className="text-slate-800">
+                      {breakdown.answeredCount}/{allQuestions.length}
+                    </strong>
+                  </span>
+                ) : (
+                  <span>
+                    {exam.code.replace('ĐỀ SỐ ', 'Đề số ')} · Đang hiển thị{' '}
+                    {filteredQuestions.length}/{allQuestions.length} câu · Đã làm{' '}
+                    <strong className="text-slate-800">
+                      {breakdown.answeredCount}/{allQuestions.length}
+                    </strong>
+                  </span>
+                )}
 
-        {/* Filter Bar */}
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 mr-1">
-              <Filter className="w-3.5 h-3.5" /> Lọc:
-            </span>
-            {(
-              [
-                { id: 'all', label: `Tất cả (${allQuestions.length})` },
-                { id: '1', label: 'Phần I' },
-                { id: '2', label: 'Phần II' },
-                { id: '3', label: 'Phần III' },
-                { id: '4', label: 'Phần IV' },
-                {
-                  id: 'flagged',
-                  label: `Đánh dấu (${Object.values(answers.flagged).filter(Boolean).length})`,
-                },
-                ...(submitted
-                  ? [{ id: 'wrong', label: `Chưa đúng (${breakdown.wrongQuestionIds.length})` }]
-                  : []),
-              ] as Array<{ id: PartFilter; label: string }>
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setPartFilter(tab.id)}
-                className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-                  partFilter === tab.id
-                    ? 'bg-indigo-600 text-white shadow-2xs'
-                    : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
-          {mode === 'practice' && !submitted && (
-            <button
-              type="button"
-              onClick={() => setAnswers(createEmptyAnswers())}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Làm mới từ đầu
-            </button>
-          )}
-        </div>
-
-        {/* Main 2-Column Layout */}
-        <div className="flex flex-col lg:flex-row items-start gap-6">
-          <div className="flex-1 min-w-0 w-full space-y-6">
-            {filteredQuestions.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
-                <Bookmark className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                Không có câu hỏi nào phù hợp với bộ lọc hiện tại.
+                {mode === 'practice' && !submitted && (
+                  <button
+                    type="button"
+                    onClick={() => setAnswers(createEmptyAnswers())}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    Làm mới từ đầu
+                  </button>
+                )}
               </div>
-            ) : (
-              filteredQuestions.map((q, idx) => {
-                const prevPart = idx > 0 ? filteredQuestions[idx - 1].part : null;
-                const showPartHeader = q.part !== prevPart;
-                return (
-                  <React.Fragment key={q.id}>
-                    {showPartHeader && (
-                      <div className="rounded-2xl border border-indigo-200/70 bg-gradient-to-r from-indigo-600 to-indigo-700 px-5 py-3.5 text-white shadow-xs">
-                        <h2 className="text-sm sm:text-base font-bold">
-                          {partSectionInfo[q.part].title}
-                        </h2>
-                        <p className="text-xs text-indigo-100 mt-0.5">
-                          {partSectionInfo[q.part].subtitle}
-                        </p>
-                      </div>
-                    )}
+            </section>
+
+            {/* Main Content */}
+            {viewMode === 'single' ? (
+              <div className="space-y-4">
+                {!currentQuestion ? (
+                  <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
+                    <Bookmark className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                    Không có câu hỏi nào phù hợp với bộ lọc hiện tại.
+                  </div>
+                ) : (
+                  <>
                     <QuestionCard
-                      question={q}
+                      question={currentQuestion}
                       mode={mode}
                       submitted={submitted}
                       answers={answers}
-                      shuffledOptions={shuffledMap[q.id]}
+                      shuffledOptions={shuffledMap[currentQuestion.id]}
+                      hideInlineCheckButton={true}
                       onSelectMcq={handleSelectMcq}
                       onSelectTf={handleSelectTf}
                       onChangeShort={handleChangeShort}
@@ -671,36 +898,136 @@ export const ExamWorkspace: React.FC<ExamWorkspaceProps> = ({
                       onResetQuestion={handleResetQuestion}
                       onToggleFlag={handleToggleFlag}
                     />
-                  </React.Fragment>
-                );
-              })
-            )}
-          </div>
 
-          {/* Desktop Right Sticky Navigator */}
-          <aside className="hidden lg:block w-72 shrink-0 sticky top-22 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs space-y-4">
-            {renderPaletteContent()}
+                    {/* Single-Question Bottom Action Bar */}
+                    <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3.5 shadow-xs flex flex-wrap items-center justify-between gap-2.5">
+                      <button
+                        type="button"
+                        disabled={currentIndex <= 0}
+                        onClick={handlePrevQuestion}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-45 disabled:hover:bg-slate-50 disabled:cursor-not-allowed px-3.5 py-2 text-xs sm:text-sm font-bold text-slate-700 transition-colors cursor-pointer"
+                      >
+                        <ArrowLeft className="w-4 h-4" />
+                        Câu trước
+                      </button>
 
-            {!submitted ? (
-              <button
-                type="button"
-                onClick={() => setConfirmSubmitOpen(true)}
-                className="w-full flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm py-2.5 shadow-xs transition-colors cursor-pointer"
-              >
-                <ShieldCheck className="w-4 h-4" />
-                Nộp bài &amp; Chấm điểm
-              </button>
+                      <div className="flex flex-wrap items-center gap-2 ml-auto">
+                        {mode === 'practice' && !submitted && (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleCheckPractice(currentQuestion.id)}
+                            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
+                              isCurrentRevealed
+                                ? 'border border-slate-200 bg-slate-100 hover:bg-slate-200 text-slate-700'
+                                : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs'
+                            }`}
+                          >
+                            {isCurrentRevealed ? (
+                              <>
+                                <EyeOff className="w-4 h-4" />
+                                Ẩn đáp án
+                              </>
+                            ) : currentQuestion.part === 4 ? (
+                              <>
+                                <Sparkles className="w-4 h-4" />
+                                Xem đáp án &amp; Barem
+                              </>
+                            ) : (
+                              <>
+                                <HelpCircle className="w-4 h-4" />
+                                Kiểm tra đáp án
+                              </>
+                            )}
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={currentIndex >= filteredQuestions.length - 1}
+                          onClick={handleNextQuestion}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-45 disabled:hover:bg-indigo-50 disabled:cursor-not-allowed px-3.5 py-2 text-xs sm:text-sm font-bold text-indigo-700 transition-colors cursor-pointer"
+                        >
+                          Câu tiếp
+                          <ArrowRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
             ) : (
-              <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-center">
-                <div className="text-xs font-semibold text-emerald-700">Tổng điểm hiện tại</div>
-                <div className="text-2xl font-extrabold text-emerald-700">
-                  {formatScoreVi(breakdown.totalScore)} / 10
+              /* Full Exam 2-Column Layout */
+              <div className="flex flex-col lg:flex-row items-start gap-6">
+                <div className="flex-1 min-w-0 w-full space-y-6">
+                  {filteredQuestions.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
+                      <Bookmark className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                      Không có câu hỏi nào phù hợp với bộ lọc hiện tại.
+                    </div>
+                  ) : (
+                    filteredQuestions.map((q, idx) => {
+                      const prevPart = idx > 0 ? filteredQuestions[idx - 1].part : null;
+                      const showPartHeader = q.part !== prevPart;
+                      return (
+                        <React.Fragment key={q.id}>
+                          {showPartHeader && (
+                            <div className="rounded-2xl border border-indigo-200/70 bg-gradient-to-r from-indigo-600 to-indigo-700 px-5 py-3.5 text-white shadow-xs">
+                              <h2 className="text-sm sm:text-base font-bold">
+                                {partSectionInfo[q.part].title}
+                              </h2>
+                              <p className="text-xs text-indigo-100 mt-0.5">
+                                {partSectionInfo[q.part].subtitle}
+                              </p>
+                            </div>
+                          )}
+                          <QuestionCard
+                            question={q}
+                            mode={mode}
+                            submitted={submitted}
+                            answers={answers}
+                            shuffledOptions={shuffledMap[q.id]}
+                            onSelectMcq={handleSelectMcq}
+                            onSelectTf={handleSelectTf}
+                            onChangeShort={handleChangeShort}
+                            onChangeEssayNote={handleChangeEssayNote}
+                            onToggleRubricStep={handleToggleRubricStep}
+                            onToggleCheckPractice={handleToggleCheckPractice}
+                            onResetQuestion={handleResetQuestion}
+                            onToggleFlag={handleToggleFlag}
+                          />
+                        </React.Fragment>
+                      );
+                    })
+                  )}
                 </div>
+
+                {/* Desktop Right Sticky Navigator */}
+                <aside className="hidden lg:block w-72 shrink-0 sticky top-22 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs space-y-4">
+                  {renderPaletteContent()}
+
+                  {!submitted ? (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmSubmitOpen(true)}
+                      className="w-full flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm py-2.5 shadow-xs transition-colors cursor-pointer"
+                    >
+                      <ShieldCheck className="w-4 h-4" />
+                      Nộp bài &amp; Chấm điểm
+                    </button>
+                  ) : (
+                    <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-center">
+                      <div className="text-xs font-semibold text-emerald-700">Tổng điểm hiện tại</div>
+                      <div className="text-2xl font-extrabold text-emerald-700">
+                        {formatScoreVi(breakdown.totalScore)} / 10
+                      </div>
+                    </div>
+                  )}
+                </aside>
               </div>
             )}
-          </aside>
-        </div>
-      </div>
+          </div>
+        );
+      })()}
 
       {/* Mobile Question Palette Drawer */}
       {mobilePaletteOpen && (
@@ -723,6 +1050,27 @@ export const ExamWorkspace: React.FC<ExamWorkspaceProps> = ({
               </button>
             </div>
             {renderPaletteContent()}
+
+            {!submitted ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobilePaletteOpen(false);
+                  setConfirmSubmitOpen(true);
+                }}
+                className="mt-5 w-full flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm py-2.5 shadow-xs transition-colors cursor-pointer"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                Nộp bài &amp; Chấm điểm
+              </button>
+            ) : (
+              <div className="mt-5 rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-center">
+                <div className="text-xs font-semibold text-emerald-700">Tổng điểm hiện tại</div>
+                <div className="text-2xl font-extrabold text-emerald-700">
+                  {formatScoreVi(breakdown.totalScore)} / 10
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

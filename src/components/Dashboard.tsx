@@ -11,7 +11,6 @@ import {
   Play,
   RotateCcw,
   Shuffle,
-  Target,
   User as UserIcon,
 } from 'lucide-react';
 import type {
@@ -21,6 +20,7 @@ import type {
   ExamId,
   PracticeMode,
   UserProfile,
+  WorkspaceViewMode,
 } from '../types/exam';
 import { formatScoreVi } from '../utils/grading';
 
@@ -32,7 +32,12 @@ interface DashboardProps {
   onStartExam: (
     examId: ExamId,
     mode: PracticeMode,
-    options?: { resume?: boolean; shuffleMcq?: boolean; onlyQuestionIds?: string[] }
+    options?: {
+      resume?: boolean;
+      shuffleMcq?: boolean;
+      onlyQuestionIds?: string[];
+      viewMode?: WorkspaceViewMode;
+    }
   ) => void;
   onReviewAttempt: (attempt: AttemptRecord) => void;
   onOpenChangePassword: () => void;
@@ -64,18 +69,28 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onOpenChangePassword,
   onLogout,
 }) => {
-  const [shuffleMap, setShuffleMap] = React.useState<Record<ExamId, boolean>>({
-    'de-01': false,
-    'de-02': false,
-    'de-03': false,
-    'de-04': false,
-  });
+  const [selectedExamId, setSelectedExamId] = React.useState<ExamId>(exams[0]?.id ?? 'de-01');
+  const [selectedAction, setSelectedAction] = React.useState<'practice' | 'exam' | 'wrong'>(
+    'practice'
+  );
+  const [selectedViewMode, setSelectedViewMode] = React.useState<WorkspaceViewMode>('single');
+  const [shuffleMcq, setShuffleMcq] = React.useState(false);
+
+  const selectedExam = exams.find((e) => e.id === selectedExamId) ?? exams[0];
+  const examAttempts = selectedExam ? attempts.filter((a) => a.examId === selectedExam.id) : [];
+  const latestAttempt = examAttempts[0];
+  const bestScore =
+    examAttempts.length > 0 ? Math.max(...examAttempts.map((a) => a.totalScore)) : null;
+  const draft = selectedExam ? drafts[selectedExam.id] : undefined;
+  const wrongCount = latestAttempt?.wrongQuestionIds.length ?? 0;
+  const effectiveAction =
+    selectedAction === 'wrong' && wrongCount === 0 ? 'practice' : selectedAction;
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-50 via-white to-indigo-50/30">
       {/* Compact Top Bar */}
       <header className="border-b border-slate-200/80 bg-white">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900">
               Ôn tập Cuối Học kì I – <span className="text-indigo-600">Toán 10</span>
@@ -114,161 +129,211 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-8">
-        {/* 4 Exam Cards */}
-        <section>
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
-              <BookOpen className="w-5 h-5 text-indigo-600" />
-              Chọn đề ôn tập
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {exams.map((exam) => {
-              const examAttempts = attempts.filter((a) => a.examId === exam.id);
-              const latestAttempt = examAttempts[0];
-              const bestScore =
-                examAttempts.length > 0
-                  ? Math.max(...examAttempts.map((a) => a.totalScore))
-                  : null;
-              const draft = drafts[exam.id];
-              const wrongCount = latestAttempt?.wrongQuestionIds.length ?? 0;
-
-              return (
-                <div
-                  key={exam.id}
-                  className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs hover:shadow-md hover:border-indigo-200 transition-all flex flex-col justify-between"
+      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+        {/* Unified Compact Exam Dropdown Selector Card */}
+        {selectedExam && (
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs space-y-5">
+            {/* 3 Dropdowns Row */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <div>
+                <label
+                  htmlFor="stu-select-exam"
+                  className="block text-xs font-bold text-slate-700 mb-1.5"
                 >
-                  <div>
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <span className="inline-flex items-center rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-bold text-white">
-                          {exam.code}
-                        </span>
-                        <h3 className="mt-2.5 text-lg font-bold text-slate-900">
-                          {exam.title}
-                        </h3>
-                      </div>
+                  Chọn đề ôn tập
+                </label>
+                <select
+                  id="stu-select-exam"
+                  value={selectedExam.id}
+                  onChange={(e) => setSelectedExamId(e.target.value as ExamId)}
+                  className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 cursor-pointer truncate"
+                >
+                  {exams.map((ex) => {
+                    const exAtt = attempts.filter((a) => a.examId === ex.id);
+                    const exBest =
+                      exAtt.length > 0 ? Math.max(...exAtt.map((a) => a.totalScore)) : null;
+                    const exDraft = drafts[ex.id];
+                    const statusSuffix = exDraft
+                      ? 'Đang làm dở'
+                      : exBest !== null
+                        ? `Cao nhất ${formatScoreVi(exBest)}đ`
+                        : 'Chưa làm';
+                    return (
+                      <option key={ex.id} value={ex.id}>
+                        {ex.code.replace('ĐỀ SỐ ', 'Đề số ')} · {statusSuffix}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
 
-                      {bestScore !== null ? (
-                        <div className="text-right shrink-0 rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-1.5">
-                          <div className="text-[10px] font-semibold uppercase tracking-wide text-emerald-700">
-                            Cao nhất
-                          </div>
-                          <div className="text-lg font-extrabold text-emerald-700">
-                            {formatScoreVi(bestScore)}/10
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="text-right shrink-0 rounded-xl bg-slate-50 border border-slate-200 px-3 py-1.5">
-                          <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                            Trạng thái
-                          </div>
-                          <div className="text-xs font-bold text-slate-700 mt-0.5">Chưa làm</div>
-                        </div>
-                      )}
-                    </div>
+              <div>
+                <label
+                  htmlFor="stu-select-mode"
+                  className="block text-xs font-bold text-slate-700 mb-1.5"
+                >
+                  Chế độ làm bài
+                </label>
+                <select
+                  id="stu-select-mode"
+                  value={effectiveAction}
+                  onChange={(e) => {
+                    const next = e.target.value as 'practice' | 'exam' | 'wrong';
+                    setSelectedAction(next);
+                    if (next === 'exam') {
+                      setSelectedViewMode('all');
+                    } else {
+                      setSelectedViewMode('single');
+                    }
+                  }}
+                  className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 cursor-pointer truncate"
+                >
+                  <option value="practice">Luyện tập tự do (không giới hạn giờ)</option>
+                  <option value="exam">Thi thử tính giờ (90 phút)</option>
+                  {wrongCount > 0 && (
+                    <option value="wrong">Ôn lại {wrongCount} câu chưa đúng</option>
+                  )}
+                </select>
+              </div>
 
-                    {/* Topic Pills */}
-                    <div className="mt-3 flex flex-wrap gap-1.5">
-                      {exam.topics.map((t) => (
-                        <span
-                          key={t}
-                          className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600"
-                        >
-                          {t}
-                        </span>
-                      ))}
-                    </div>
+              <div>
+                <label
+                  htmlFor="stu-select-view"
+                  className="block text-xs font-bold text-slate-700 mb-1.5"
+                >
+                  Cách hiển thị
+                </label>
+                <select
+                  id="stu-select-view"
+                  value={selectedViewMode}
+                  onChange={(e) => setSelectedViewMode(e.target.value as WorkspaceViewMode)}
+                  className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 cursor-pointer truncate"
+                >
+                  <option value="single">Từng câu một (gọn)</option>
+                  <option value="all">Cả đề 22 câu (danh sách)</option>
+                </select>
+              </div>
+            </div>
 
-                    {/* Shuffle Option */}
-                    <div className="mt-4 flex items-center justify-between rounded-xl bg-slate-50 border border-slate-100 px-3 py-2">
-                      <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
-                        <input
-                          type="checkbox"
-                          checked={shuffleMap[exam.id]}
-                          onChange={(e) =>
-                            setShuffleMap((prev) => ({
-                              ...prev,
-                              [exam.id]: e.target.checked,
-                            }))
-                          }
-                          className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                        />
-                        <Shuffle className="w-3.5 h-3.5 text-slate-500" />
-                        Trộn đáp án A/B/C/D
-                      </label>
-                      {examAttempts.length > 0 && (
-                        <span className="text-[11px] font-semibold text-indigo-600">
-                          Đã làm {examAttempts.length} lần
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Action Buttons */}
-                  <div className="mt-4 space-y-2">
-                    {draft && (
-                      <button
-                        type="button"
-                        onClick={() => onStartExam(exam.id, draft.mode, { resume: true })}
-                        className="w-full flex items-center justify-center gap-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-semibold text-sm py-2.5 px-4 shadow-xs transition-colors cursor-pointer"
-                      >
-                        <Play className="w-4 h-4 fill-white" />
-                        Tiếp tục bài đang làm ({draft.mode === 'exam' ? 'Thi thử' : 'Luyện tập'})
-                      </button>
-                    )}
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onStartExam(exam.id, 'practice', {
-                            shuffleMcq: shuffleMap[exam.id],
-                          })
-                        }
-                        className="flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs sm:text-sm py-2.5 px-3 shadow-xs transition-colors cursor-pointer"
-                      >
-                        <Target className="w-4 h-4" />
-                        {examAttempts.length > 0 ? 'Luyện tập lại' : 'Luyện tập tự do'}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onStartExam(exam.id, 'exam', {
-                            shuffleMcq: shuffleMap[exam.id],
-                          })
-                        }
-                        className="flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 font-semibold text-xs sm:text-sm py-2.5 px-3 transition-colors cursor-pointer"
-                      >
-                        <Clock className="w-4 h-4" />
-                        Thi thử 90 phút
-                      </button>
-                    </div>
-
-                    {latestAttempt && wrongCount > 0 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onStartExam(exam.id, 'practice', {
-                            shuffleMcq: shuffleMap[exam.id],
-                            onlyQuestionIds: latestAttempt.wrongQuestionIds,
-                          })
-                        }
-                        className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/60 hover:bg-rose-100/80 text-rose-700 font-semibold text-xs py-2 px-3 transition-colors cursor-pointer"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        Ôn lại {wrongCount} câu chưa đúng ở lần gần nhất
-                      </button>
-                    )}
-                  </div>
+            {/* Selected Exam Summary Strip */}
+            <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center rounded-lg bg-indigo-600 px-2.5 py-0.5 text-xs font-bold text-white">
+                    {selectedExam.code}
+                  </span>
+                  <h2 className="text-sm sm:text-base font-bold text-slate-900">
+                    {selectedExam.title}
+                  </h2>
                 </div>
-              );
-            })}
-          </div>
-        </section>
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedExam.topics.map((t) => (
+                    <span
+                      key={t}
+                      className="rounded-md bg-white border border-slate-200/80 px-2 py-0.5 text-[11px] font-medium text-slate-600"
+                    >
+                      {t}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <div className="shrink-0 flex sm:flex-col items-center sm:items-end justify-between gap-2 rounded-xl bg-white border border-slate-200/80 px-3.5 py-2">
+                {bestScore !== null ? (
+                  <>
+                    <div className="text-[11px] font-semibold text-emerald-700">
+                      Cao nhất ({examAttempts.length} lượt)
+                    </div>
+                    <div className="text-lg font-extrabold text-emerald-700">
+                      {formatScoreVi(bestScore)}/10
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="text-[11px] font-semibold text-slate-500">Trạng thái</div>
+                    <div className="text-xs font-bold text-slate-700">Chưa làm</div>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* Action Bar */}
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-1">
+              <label className="inline-flex items-center gap-2 text-xs sm:text-sm text-slate-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={shuffleMcq}
+                  onChange={(e) => setShuffleMcq(e.target.checked)}
+                  className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                />
+                <Shuffle className="w-3.5 h-3.5 text-slate-500" />
+                Trộn đáp án A/B/C/D
+              </label>
+
+              <div className="flex flex-wrap items-center gap-2.5 sm:justify-end">
+                {draft && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onStartExam(selectedExam.id, draft.mode, {
+                        resume: true,
+                        viewMode: selectedViewMode,
+                      })
+                    }
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs sm:text-sm py-2.5 px-4 shadow-xs transition-colors cursor-pointer"
+                  >
+                    <Play className="w-4 h-4 fill-white" />
+                    Tiếp tục bài đang làm ({draft.mode === 'exam' ? 'Thi thử' : 'Luyện tập'})
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (effectiveAction === 'wrong' && latestAttempt) {
+                      onStartExam(selectedExam.id, 'practice', {
+                        shuffleMcq,
+                        onlyQuestionIds: latestAttempt.wrongQuestionIds,
+                        viewMode: selectedViewMode,
+                      });
+                    } else {
+                      onStartExam(
+                        selectedExam.id,
+                        effectiveAction === 'exam' ? 'exam' : 'practice',
+                        {
+                          shuffleMcq,
+                          viewMode: selectedViewMode,
+                        }
+                      );
+                    }
+                  }}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl text-white font-bold text-xs sm:text-sm py-2.5 px-5 shadow-xs transition-colors cursor-pointer ${
+                    effectiveAction === 'wrong'
+                      ? 'bg-rose-600 hover:bg-rose-700'
+                      : 'bg-indigo-600 hover:bg-indigo-700'
+                  }`}
+                >
+                  {effectiveAction === 'exam' ? (
+                    <>
+                      <Clock className="w-4 h-4" />
+                      Bắt đầu thi thử 90 phút
+                    </>
+                  ) : effectiveAction === 'wrong' ? (
+                    <>
+                      <RotateCcw className="w-4 h-4" />
+                      Ôn lại {wrongCount} câu chưa đúng
+                    </>
+                  ) : (
+                    <>
+                      <BookOpen className="w-4 h-4" />
+                      {examAttempts.length > 0 ? 'Luyện tập lại' : 'Bắt đầu luyện tập'}
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
 
         {/* Attempt History */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs">

@@ -8,6 +8,7 @@ import type {
   TeacherAttemptRecord,
   UserAnswerState,
   UserProfile,
+  WorkspaceViewMode,
 } from './types/exam';
 import { Dashboard } from './components/Dashboard';
 import { TeacherDashboard } from './components/TeacherDashboard';
@@ -20,6 +21,7 @@ import { authApi, studentDataApi, teacherApi } from './services/api';
 interface ActiveSession {
   examId: ExamId;
   mode: PracticeMode;
+  viewMode: WorkspaceViewMode;
   startedAt: number;
   elapsedSeconds: number;
   initialAnswers: UserAnswerState;
@@ -41,6 +43,7 @@ export function App() {
   const [attempts, setAttempts] = useState<AttemptRecord[]>([]);
   const [active, setActive] = useState<ActiveSession | null>(null);
   const draftSyncTimerRef = useRef<number | null>(null);
+  const pendingDraftRef = useRef<DraftSession | null>(null);
 
   const loadStudentData = useCallback(async () => {
     try {
@@ -97,13 +100,22 @@ export function App() {
   const handleStartExam = (
     examId: ExamId,
     mode: PracticeMode,
-    options?: { resume?: boolean; shuffleMcq?: boolean; onlyQuestionIds?: string[] }
+    options?: {
+      resume?: boolean;
+      shuffleMcq?: boolean;
+      onlyQuestionIds?: string[];
+      viewMode?: WorkspaceViewMode;
+    }
   ) => {
+    const chosenViewMode: WorkspaceViewMode =
+      options?.viewMode ?? (mode === 'practice' ? 'single' : 'all');
+
     if (options?.resume && drafts[examId]) {
       const d = drafts[examId]!;
       setActive({
         examId,
         mode: d.mode,
+        viewMode: options?.viewMode ?? (d.mode === 'practice' ? 'single' : 'all'),
         startedAt: d.startedAt,
         elapsedSeconds: d.elapsedSeconds,
         initialAnswers: d.answers,
@@ -131,6 +143,7 @@ export function App() {
     setActive({
       examId,
       mode,
+      viewMode: chosenViewMode,
       startedAt: now,
       elapsedSeconds: 0,
       initialAnswers: empty,
@@ -141,10 +154,48 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleSwitchExam = (nextExamId: ExamId, currentViewMode: WorkspaceViewMode) => {
+    if (!active || active.examId === nextExamId) return;
+    if (draftSyncTimerRef.current) {
+      window.clearTimeout(draftSyncTimerRef.current);
+      draftSyncTimerRef.current = null;
+    }
+    if (
+      user?.role === 'student' &&
+      pendingDraftRef.current &&
+      pendingDraftRef.current.examId === active.examId
+    ) {
+      studentDataApi.saveDraft(pendingDraftRef.current).catch(() => {});
+      pendingDraftRef.current = null;
+    }
+
+    const existingDraft = user?.role === 'student' ? drafts[nextExamId] : undefined;
+    if (existingDraft && existingDraft.mode === 'practice') {
+      setActive({
+        examId: nextExamId,
+        mode: 'practice',
+        viewMode: currentViewMode,
+        startedAt: existingDraft.startedAt,
+        elapsedSeconds: existingDraft.elapsedSeconds,
+        initialAnswers: existingDraft.answers,
+        shuffleMcq: Boolean(existingDraft.shuffleMcq),
+        submittedAttempt: null,
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    handleStartExam(nextExamId, 'practice', {
+      shuffleMcq: active.shuffleMcq,
+      viewMode: currentViewMode,
+    });
+  };
+
   const handleReviewAttempt = (attempt: AttemptRecord) => {
     setActive({
       examId: attempt.examId,
       mode: attempt.mode,
+      viewMode: 'all',
       startedAt: attempt.startedAt,
       elapsedSeconds: attempt.elapsedSeconds,
       initialAnswers: attempt.answers,
@@ -161,6 +212,7 @@ export function App() {
     setActive({
       examId: attempt.examId,
       mode: attempt.mode,
+      viewMode: 'all',
       startedAt: attempt.startedAt,
       elapsedSeconds: attempt.elapsedSeconds,
       initialAnswers: attempt.answers,
@@ -186,11 +238,13 @@ export function App() {
           answers,
           shuffleMcq: curr.shuffleMcq,
         };
+        pendingDraftRef.current = draftPayload;
         setDrafts((prev) => ({ ...prev, [curr.examId]: draftPayload }));
         if (draftSyncTimerRef.current) {
           window.clearTimeout(draftSyncTimerRef.current);
         }
         draftSyncTimerRef.current = window.setTimeout(() => {
+          pendingDraftRef.current = null;
           studentDataApi.saveDraft(draftPayload).catch(() => {});
         }, 1200);
         return curr;
@@ -267,6 +321,7 @@ export function App() {
     handleStartExam(active.examId, onlyQuestionIds ? 'practice' : active.mode, {
       shuffleMcq: active.shuffleMcq,
       onlyQuestionIds,
+      viewMode: active.viewMode,
     });
   };
 
@@ -300,8 +355,10 @@ export function App() {
     <>
       {active ? (
         <ExamWorkspace
+          exams={EXAMS}
           exam={EXAM_MAP[active.examId]}
           mode={active.mode}
+          initialViewMode={active.viewMode}
           initialAnswers={active.initialAnswers}
           initialElapsedSeconds={active.elapsedSeconds}
           startedAt={active.startedAt}
@@ -310,6 +367,7 @@ export function App() {
           onlyQuestionIds={active.onlyQuestionIds}
           isTeacherReview={active.isTeacherReview}
           reviewStudentLabel={active.reviewStudentLabel}
+          onSwitchExam={handleSwitchExam}
           onAnswersChange={handleAnswersChange}
           onSubmitAttempt={handleSubmitAttempt}
           onUpdateSubmittedAttempt={handleUpdateSubmittedAttempt}
@@ -321,7 +379,9 @@ export function App() {
           user={user}
           exams={EXAMS}
           onReviewStudentAttempt={handleReviewStudentAttempt}
-          onOpenTeachingExam={(examId) => handleStartExam(examId, 'practice')}
+          onOpenTeachingExam={(examId, viewMode) =>
+            handleStartExam(examId, 'practice', { viewMode })
+          }
           onOpenChangePassword={() => setShowChangePassword(true)}
           onLogout={handleLogout}
         />

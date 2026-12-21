@@ -112,6 +112,7 @@ export interface ExamData {
 }
 
 export type PracticeMode = 'practice' | 'exam';
+export type WorkspaceViewMode = 'single' | 'all';
 
 export interface UserAnswerState {
   mcq: Record<string, 'A' | 'B' | 'C' | 'D'>;

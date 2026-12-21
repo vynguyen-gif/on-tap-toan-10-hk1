@@ -33,6 +33,7 @@ interface QuestionCardProps {
   submitted: boolean;
   answers: UserAnswerState;
   shuffledOptions?: McqOption[];
+  hideInlineCheckButton?: boolean;
   onSelectMcq: (questionId: string, label: 'A' | 'B' | 'C' | 'D') => void;
   onSelectTf: (questionId: string, key: 'a' | 'b' | 'c' | 'd', val: boolean) => void;
   onChangeShort: (questionId: string, val: string) => void;
@@ -51,6 +52,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
   submitted,
   answers,
   shuffledOptions,
+  hideInlineCheckButton = false,
   onSelectMcq,
   onSelectTf,
   onChangeShort,
@@ -410,7 +412,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
       )}
 
       {/* Practice Mode Check / Solution Toggle Button */}
-      {mode === 'practice' && (
+      {mode === 'practice' && !hideInlineCheckButton && (
         <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"

@@ -25,6 +25,7 @@ import type {
   ExamId,
   TeacherAttemptRecord,
   UserProfile,
+  WorkspaceViewMode,
 } from '../types/exam';
 import { teacherApi } from '../services/api';
 import { formatScoreVi } from '../utils/grading';
@@ -33,7 +34,7 @@ interface TeacherDashboardProps {
   user: UserProfile;
   exams: ExamData[];
   onReviewStudentAttempt: (attempt: TeacherAttemptRecord) => void;
-  onOpenTeachingExam: (examId: ExamId) => void;
+  onOpenTeachingExam: (examId: ExamId, viewMode: WorkspaceViewMode) => void;
   onOpenChangePassword: () => void;
   onLogout: () => void;
 }
@@ -94,6 +95,8 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   const [studentSearch, setStudentSearch] = useState('');
   const [classFilter, setClassFilter] = useState('all');
   const [examFilter, setExamFilter] = useState<string>('all');
+  const [teachExamId, setTeachExamId] = useState<ExamId>(exams[0]?.id ?? 'de-01');
+  const [teachViewMode, setTeachViewMode] = useState<WorkspaceViewMode>('single');
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -846,41 +849,83 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
         )}
 
         {/* TAB 3: EXAMS PRESENTATION */}
-        {tab === 'exams' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {exams.map((exam) => (
-              <div
-                key={exam.id}
-                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs flex flex-col justify-between gap-4"
-              >
-                <div>
-                  <span className="inline-flex items-center rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-bold text-white">
-                    {exam.code}
-                  </span>
-                  <h3 className="mt-2.5 text-lg font-bold text-slate-900">{exam.title}</h3>
-                  <div className="mt-2.5 flex flex-wrap gap-1.5">
-                    {exam.topics.map((t) => (
+        {tab === 'exams' &&
+          (() => {
+            const teachExam = exams.find((e) => e.id === teachExamId) ?? exams[0];
+            if (!teachExam) return null;
+            return (
+              <div className="max-w-3xl rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs space-y-5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label
+                      htmlFor="teach-select-exam"
+                      className="block text-xs font-bold text-slate-700 mb-1.5"
+                    >
+                      Chọn đề trình chiếu
+                    </label>
+                    <select
+                      id="teach-select-exam"
+                      value={teachExam.id}
+                      onChange={(e) => setTeachExamId(e.target.value as ExamId)}
+                      className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 cursor-pointer truncate"
+                    >
+                      {exams.map((ex) => (
+                        <option key={ex.id} value={ex.id}>
+                          {ex.code.replace('ĐỀ SỐ ', 'Đề số ')} · 22 câu (4 phần)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="teach-select-view"
+                      className="block text-xs font-bold text-slate-700 mb-1.5"
+                    >
+                      Chế độ hiển thị
+                    </label>
+                    <select
+                      id="teach-select-view"
+                      value={teachViewMode}
+                      onChange={(e) => setTeachViewMode(e.target.value as WorkspaceViewMode)}
+                      className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 cursor-pointer truncate"
+                    >
+                      <option value="single">Từng câu (trình chiếu từng bài)</option>
+                      <option value="all">Cả đề 22 câu (cuộn danh sách)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-4 space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center rounded-lg bg-indigo-600 px-2.5 py-0.5 text-xs font-bold text-white">
+                      {teachExam.code}
+                    </span>
+                    <h3 className="text-base font-bold text-slate-900">{teachExam.title}</h3>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {teachExam.topics.map((t) => (
                       <span
                         key={t}
-                        className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600"
+                        className="rounded-md bg-white border border-slate-200/80 px-2 py-0.5 text-[11px] font-medium text-slate-600"
                       >
                         {t}
                       </span>
                     ))}
                   </div>
                 </div>
+
                 <button
                   type="button"
-                  onClick={() => onOpenTeachingExam(exam.id)}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm py-2.5 cursor-pointer"
+                  onClick={() => onOpenTeachingExam(teachExam.id, teachViewMode)}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm px-5 py-2.5 shadow-xs cursor-pointer"
                 >
                   <BookOpen className="w-4 h-4" />
                   Mở đề trình chiếu &amp; đáp án
                 </button>
               </div>
-            ))}
-          </div>
-        )}
+            );
+          })()}
       </main>
 
       {/* Reset Student Password Modal */}
