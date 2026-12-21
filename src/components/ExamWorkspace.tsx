@@ -32,6 +32,8 @@ interface ExamWorkspaceProps {
   submittedAttempt?: AttemptRecord | null;
   shuffleMcq?: boolean;
   onlyQuestionIds?: string[];
+  isTeacherReview?: boolean;
+  reviewStudentLabel?: string;
   onAnswersChange: (answers: UserAnswerState, elapsedSeconds: number) => void;
   onSubmitAttempt: (record: AttemptRecord) => void;
   onUpdateSubmittedAttempt: (record: AttemptRecord) => void;
@@ -74,6 +76,8 @@ export const ExamWorkspace: React.FC<ExamWorkspaceProps> = ({
   submittedAttempt,
   shuffleMcq = false,
   onlyQuestionIds,
+  isTeacherReview = false,
+  reviewStudentLabel,
   onAnswersChange,
   onSubmitAttempt,
   onUpdateSubmittedAttempt,
@@ -410,7 +414,7 @@ export const ExamWorkspace: React.FC<ExamWorkspaceProps> = ({
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span className="hidden sm:inline">Chọn đề</span>
+              <span className="hidden sm:inline">{isTeacherReview ? 'Quay lại GV' : 'Chọn đề'}</span>
             </button>
 
             <div className="min-w-0">
@@ -427,6 +431,11 @@ export const ExamWorkspace: React.FC<ExamWorkspaceProps> = ({
                 >
                   {mode === 'exam' ? 'Thi thử 90p' : 'Luyện tập'}
                 </span>
+                {reviewStudentLabel && (
+                  <span className="inline-flex items-center rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800 truncate">
+                    Bài của: {reviewStudentLabel}
+                  </span>
+                )}
                 {onlyQuestionIds && onlyQuestionIds.length > 0 && (
                   <span className="inline-flex items-center rounded-md bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-700">
                     Ôn {onlyQuestionIds.length} câu sai
@@ -473,7 +482,7 @@ export const ExamWorkspace: React.FC<ExamWorkspaceProps> = ({
                 <Send className="w-3.5 h-3.5" />
                 <span>Nộp bài</span>
               </button>
-            ) : (
+            ) : !isTeacherReview ? (
               <button
                 type="button"
                 onClick={() => onRestartExam()}
@@ -482,7 +491,7 @@ export const ExamWorkspace: React.FC<ExamWorkspaceProps> = ({
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Làm lại</span>
               </button>
-            )}
+            ) : null}
           </div>
         </div>
       </header>
@@ -498,38 +507,41 @@ export const ExamWorkspace: React.FC<ExamWorkspaceProps> = ({
                   Đã hoàn thành bài làm • Thời gian: {formatTimer(elapsed)}
                 </div>
                 <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
-                  Tổng điểm của em:{' '}
+                  {reviewStudentLabel ? `Tổng điểm (${reviewStudentLabel}): ` : 'Tổng điểm của em: '}
                   <span className="text-emerald-600">{formatScoreVi(breakdown.totalScore)}</span> /
                   10,0 điểm
                 </h2>
                 <p className="mt-1 text-xs sm:text-sm text-slate-600">
                   Điểm tự động (Phần I, II, III):{' '}
-                  <strong>{formatScoreVi(breakdown.autoGradedScore)}/7,0</strong> • Điểm tự luận tự
-                  chấm (Phần IV): <strong>{formatScoreVi(breakdown.part4Score)}/3,0</strong> (Em hãy
-                  tích chọn các ý barem ở Phần IV bên dưới để cập nhật tổng điểm chính xác).
+                  <strong>{formatScoreVi(breakdown.autoGradedScore)}/7,0</strong> • Điểm tự luận{' '}
+                  {isTeacherReview ? 'giáo viên chấm' : 'tự chấm'} (Phần IV):{' '}
+                  <strong>{formatScoreVi(breakdown.part4Score)}/3,0</strong> (Tích chọn các ý barem
+                  ở Phần IV bên dưới để cập nhật tổng điểm).
                 </p>
               </div>
 
-              <div className="flex flex-wrap gap-2.5 shrink-0">
-                {breakdown.wrongQuestionIds.length > 0 && (
+              {!isTeacherReview && (
+                <div className="flex flex-wrap gap-2.5 shrink-0">
+                  {breakdown.wrongQuestionIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onRestartExam(breakdown.wrongQuestionIds)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white px-4 py-2.5 text-xs sm:text-sm font-bold shadow-xs cursor-pointer"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                      Làm lại {breakdown.wrongQuestionIds.length} câu chưa đúng
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => onRestartExam(breakdown.wrongQuestionIds)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white px-4 py-2.5 text-xs sm:text-sm font-bold shadow-xs cursor-pointer"
+                    onClick={() => onRestartExam()}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white hover:bg-indigo-50 text-indigo-700 px-4 py-2.5 text-xs sm:text-sm font-bold cursor-pointer"
                   >
                     <RotateCcw className="w-4 h-4" />
-                    Làm lại {breakdown.wrongQuestionIds.length} câu chưa đúng
+                    Luyện lại cả đề
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => onRestartExam()}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white hover:bg-indigo-50 text-indigo-700 px-4 py-2.5 text-xs sm:text-sm font-bold cursor-pointer"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  Luyện lại cả đề
-                </button>
-              </div>
+                </div>
+              )}
             </div>
 
             <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-3">

@@ -1,29 +1,19 @@
-# Ôn tập Cuối Học kì I – Toán 10 (4 Đề Tương Tác)
+# Ôn tập Cuối Học kì I – Toán 10 (Tương tác + Tài khoản Học sinh & Giáo viên)
 
-Website luyện thi và ôn tập tương tác cho **4 đề ôn tập Cuối Học kì I môn Toán lớp 10** (năm học 2026 – 2027), giúp học sinh luyện tập lặp đi lặp lại nhiều lần với chấm điểm tự động và lời giải chi tiết.
+Website luyện thi tương tác cho **4 đề ôn tập Cuối Học kì I môn Toán lớp 10** (88 câu hỏi + 45 hình vẽ SVG), có hệ thống **tài khoản & mật khẩu riêng tư cho từng học sinh** và **giao diện Giáo viên** quản lý lớp học.
 
-## Tính năng chính
+## Hai giao diện tách biệt
 
-- **Đầy đủ 4 đề (88 câu hỏi)**: Mỗi đề gồm 22 câu theo đúng cấu trúc 4 phần:
-  - **Phần I (3,0 điểm)**: 12 câu trắc nghiệm nhiều phương án lựa chọn (0,25đ/câu).
-  - **Phần II (2,0 điểm)**: 2 câu trắc nghiệm Đúng/Sai × 4 ý (chấm đúng thang 0,1 / 0,25 / 0,5 / 1,0đ).
-  - **Phần III (2,0 điểm)**: 4 câu trả lời ngắn (hỗ trợ cả dấu `,` và `.`).
-  - **Phần IV (3,0 điểm)**: 4 câu tự luận có lời giải chi tiết và barem tự chấm từng ý (+0,25đ).
-- **45 hình vẽ hình học & tọa độ SVG**: Vẽ chính xác theo tọa độ giải tích và lượng giác cho toàn bộ câu hình học, vectơ, tọa độ $Oxy$, thực tế và cơ học, kèm chế độ bật/tắt đường phụ phân tích lời giải.
-- **2 chế độ làm bài linh hoạt**:
-  - **Luyện tập tự do**: Kiểm tra đáp án ngay từng câu, xem lời giải, làm lại câu hoặc trộn thứ tự đáp án A/B/C/D chống học vẹt.
-  - **Thi thử 90 phút**: Đếm ngược thời gian, bảng điều hướng 22 câu, đánh dấu câu xem lại, nộp bài chấm tổng điểm /10,0.
-- **Lưu lịch sử & Ôn lại câu sai**: Lưu tiến độ và lịch sử các lần làm bài trên trình duyệt (`localStorage`), cho phép làm lại riêng những câu chưa đúng.
+- **Giao diện Học sinh**:
+  - Đăng nhập bằng tài khoản & mật khẩu riêng do giáo viên cấp, bảo mật toàn bộ điểm số và lịch sử cá nhân.
+  - Chọn luyện tập tự do hoặc thi thử 90 phút trên 4 đề (`Đề số 01` – `Đề số 04`), trộn đáp án A/B/C/D, ôn lại câu sai, tự chấm Tự luận Phần IV theo barem.
+- **Giao diện Giáo viên**:
+  - **Tài khoản học sinh**: Cấp từng tài khoản hoặc **tạo hàng loạt cả lớp** (xuất CSV danh sách tài khoản + mật khẩu), đặt lại mật khẩu, khóa/mở khóa tài khoản.
+  - **Kết quả & Thống kê lớp**: Lọc theo lớp/đề, xem điểm TB, thống kê câu hay sai nhất, mở chi tiết bài làm của từng học sinh và chấm lại điểm Phần IV.
+  - **Xem đề & Giảng dạy**: Trình chiếu 4 đề kèm hình vẽ SVG (`Hình giải`) và đáp án chi tiết ngay trên lớp.
 
-## Phát triển cục bộ
+## Cấu trúc kỹ thuật
 
-```bash
-npm install
-npm run dev
-```
-
-## Build production
-
-```bash
-npm run build
-```
+- **Frontend**: React 19 + TypeScript + Tailwind CSS v4 + KaTeX (`src/`).
+- **Backend API**: Vercel Functions (`api/auth.ts`, `api/attempts.ts`, `api/drafts.ts`, `api/teacher.ts`) dùng chung logic từ `server/` + **Neon Postgres** (`@neondatabase/serverless`), băm mật khẩu bằng `scrypt` và phiên đăng nhập qua cookie `HttpOnly` ký HMAC-SHA256 (`AUTH_SECRET`).
+- **Phát triển cục bộ**: `npm install && npm run dev` (middleware trong `server/viteApiPlugin.ts` tự dùng lưu trữ cục bộ `.vercel/local-dev-db.json` khi không có `DATABASE_URL`).

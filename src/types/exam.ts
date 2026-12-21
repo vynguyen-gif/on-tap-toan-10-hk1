@@ -1,4 +1,15 @@
 export type ExamId = 'de-01' | 'de-02' | 'de-03' | 'de-04';
+export type UserRole = 'teacher' | 'student';
+
+export interface UserProfile {
+  id: string;
+  username: string;
+  role: UserRole;
+  fullName: string;
+  className: string;
+  active: boolean;
+  createdAt: number;
+}
 
 export interface DataTable {
   headers: string[];
@@ -50,7 +61,7 @@ export interface ShortAnswerQuestion {
   points: number;
   topic: string;
   prompt: string;
-  acceptedAnswers: string[]; // normalized acceptable strings (e.g. ["3,8", "3.8"])
+  acceptedAnswers: string[];
   displayAnswer: string;
   unit?: string;
   explanation: string;
@@ -107,13 +118,14 @@ export interface UserAnswerState {
   tf: Record<string, Partial<Record<'a' | 'b' | 'c' | 'd', boolean>>>;
   short: Record<string, string>;
   essayNotes: Record<string, string>;
-  essayCheckedRubric: Record<string, string[]>; // questionId -> checked rubric step IDs
-  checkedInPractice: Record<string, boolean>; // questionId -> revealed/checked
+  essayCheckedRubric: Record<string, string[]>;
+  checkedInPractice: Record<string, boolean>;
   flagged: Record<string, boolean>;
 }
 
 export interface AttemptRecord {
   id: string;
+  userId?: string;
   examId: ExamId;
   mode: PracticeMode;
   startedAt: number;
@@ -124,7 +136,22 @@ export interface AttemptRecord {
   part3Score: number;
   part4Score: number;
   totalScore: number;
-  autoGradedScore: number; // parts 1 + 2 + 3 (out of 7.0)
+  autoGradedScore: number;
   answers: UserAnswerState;
   wrongQuestionIds: string[];
+}
+
+export interface TeacherAttemptRecord extends AttemptRecord {
+  studentName: string;
+  studentUsername: string;
+  className: string;
+}
+
+export interface DraftSession {
+  examId: ExamId;
+  mode: PracticeMode;
+  startedAt: number;
+  elapsedSeconds: number;
+  answers: UserAnswerState;
+  shuffleMcq?: boolean;
 }

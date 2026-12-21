@@ -1,19 +1,21 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { EXAMS, EXAM_MAP } from './data/exams';
-import type { AttemptRecord, ExamId, PracticeMode, UserAnswerState } from './types/exam';
+import type {
+  AttemptRecord,
+  DraftSession,
+  ExamId,
+  PracticeMode,
+  TeacherAttemptRecord,
+  UserAnswerState,
+  UserProfile,
+} from './types/exam';
 import { Dashboard } from './components/Dashboard';
+import { TeacherDashboard } from './components/TeacherDashboard';
+import { LoginScreen } from './components/LoginScreen';
+import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { ExamWorkspace } from './components/ExamWorkspace';
 import { createEmptyAnswers } from './utils/grading';
-import {
-  addAttempt,
-  clearAllAttempts,
-  clearDraft,
-  loadAttempts,
-  loadDrafts,
-  saveDraft,
-  updateAttempt,
-  type DraftSession,
-} from './utils/storage';
+import { authApi, studentDataApi, teacherApi } from './services/api';
 
 interface ActiveSession {
   examId: ExamId;
@@ -24,14 +26,73 @@ interface ActiveSession {
   shuffleMcq: boolean;
   onlyQuestionIds?: string[];
   submittedAttempt: AttemptRecord | null;
+  isTeacherReview?: boolean;
+  reviewStudentLabel?: string;
 }
 
 export function App() {
-  const [drafts, setDrafts] = useState<Partial<Record<ExamId, DraftSession>>>(() =>
-    loadDrafts()
-  );
-  const [attempts, setAttempts] = useState<AttemptRecord[]>(() => loadAttempts());
+  const [authLoading, setAuthLoading] = useState(true);
+  const [setupRequired, setSetupRequired] = useState(false);
+  const [authError, setAuthError] = useState('');
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [showChangePassword, setShowChangePassword] = useState(false);
+
+  const [drafts, setDrafts] = useState<Partial<Record<ExamId, DraftSession>>>({});
+  const [attempts, setAttempts] = useState<AttemptRecord[]>([]);
   const [active, setActive] = useState<ActiveSession | null>(null);
+  const draftSyncTimerRef = useRef<number | null>(null);
+
+  const loadStudentData = useCallback(async () => {
+    try {
+      const [attRes, drRes] = await Promise.all([
+        studentDataApi.getAttempts(),
+        studentDataApi.getDrafts(),
+      ]);
+      setAttempts(attRes.attempts);
+      setDrafts(drRes.drafts);
+    } catch {
+      // handled cleanly by empty state if unavailable
+    }
+  }, []);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await authApi.getSession();
+        setSetupRequired(res.setupRequired);
+        setUser(res.user);
+        if (res.user && res.user.role === 'student') {
+          await loadStudentData();
+        }
+      } catch (err) {
+        setUser(null);
+        setAuthError((err as Error).message);
+      } finally {
+        setAuthLoading(false);
+      }
+    })();
+  }, [loadStudentData]);
+
+  const handleAuthenticated = async (loggedUser: UserProfile) => {
+    setSetupRequired(false);
+    setUser(loggedUser);
+    setActive(null);
+    if (loggedUser.role === 'student') {
+      await loadStudentData();
+    }
+  };
+
+  const handleLogout = async () => {
+    if (draftSyncTimerRef.current) {
+      window.clearTimeout(draftSyncTimerRef.current);
+      draftSyncTimerRef.current = null;
+    }
+    await authApi.logout().catch(() => {});
+    setUser(null);
+    setActive(null);
+    setDrafts({});
+    setAttempts([]);
+  };
 
   const handleStartExam = (
     examId: ExamId,
@@ -54,16 +115,17 @@ export function App() {
 
     const now = Date.now();
     const empty = createEmptyAnswers();
-    if (!options?.onlyQuestionIds) {
-      saveDraft({
+    if (user?.role === 'student' && !options?.onlyQuestionIds) {
+      const newDraft: DraftSession = {
         examId,
         mode,
         startedAt: now,
         elapsedSeconds: 0,
         answers: empty,
         shuffleMcq: Boolean(options?.shuffleMcq),
-      });
-      setDrafts(loadDrafts());
+      };
+      setDrafts((prev) => ({ ...prev, [examId]: newDraft }));
+      studentDataApi.saveDraft(newDraft).catch(() => {});
     }
 
     setActive({
@@ -92,44 +154,103 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleReviewStudentAttempt = (attempt: TeacherAttemptRecord) => {
+    const label = attempt.className
+      ? `${attempt.studentName} (${attempt.className})`
+      : attempt.studentName;
+    setActive({
+      examId: attempt.examId,
+      mode: attempt.mode,
+      startedAt: attempt.startedAt,
+      elapsedSeconds: attempt.elapsedSeconds,
+      initialAnswers: attempt.answers,
+      shuffleMcq: false,
+      submittedAttempt: attempt,
+      isTeacherReview: true,
+      reviewStudentLabel: label,
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleAnswersChange = useCallback(
     (answers: UserAnswerState, elapsedSeconds: number) => {
       setActive((curr) => {
-        if (!curr || curr.submittedAttempt || curr.onlyQuestionIds) return curr;
-        saveDraft({
+        if (!curr || curr.submittedAttempt || curr.onlyQuestionIds || user?.role !== 'student') {
+          return curr;
+        }
+        const draftPayload: DraftSession = {
           examId: curr.examId,
           mode: curr.mode,
           startedAt: curr.startedAt,
           elapsedSeconds,
           answers,
           shuffleMcq: curr.shuffleMcq,
-        });
+        };
+        setDrafts((prev) => ({ ...prev, [curr.examId]: draftPayload }));
+        if (draftSyncTimerRef.current) {
+          window.clearTimeout(draftSyncTimerRef.current);
+        }
+        draftSyncTimerRef.current = window.setTimeout(() => {
+          studentDataApi.saveDraft(draftPayload).catch(() => {});
+        }, 1200);
         return curr;
       });
     },
-    []
+    [user?.role]
   );
 
-  const handleSubmitAttempt = (record: AttemptRecord) => {
-    const nextAttempts = addAttempt(record);
-    setAttempts(nextAttempts);
-    clearDraft(record.examId);
-    setDrafts(loadDrafts());
+  const handleSubmitAttempt = async (record: AttemptRecord) => {
+    if (draftSyncTimerRef.current) {
+      window.clearTimeout(draftSyncTimerRef.current);
+      draftSyncTimerRef.current = null;
+    }
+
+    let savedRecord = record;
+    if (user?.role === 'student') {
+      try {
+        const res = await studentDataApi.submitAttempt(record);
+        savedRecord = res.attempt;
+      } catch {
+        // Keep optimistic local result if network hiccups
+      }
+      setAttempts((prev) => [savedRecord, ...prev]);
+      setDrafts((prev) => {
+        const next = { ...prev };
+        delete next[record.examId];
+        return next;
+      });
+    }
+
     setActive((curr) =>
       curr
         ? {
             ...curr,
-            initialAnswers: record.answers,
-            elapsedSeconds: record.elapsedSeconds,
-            submittedAttempt: record,
+            initialAnswers: savedRecord.answers,
+            elapsedSeconds: savedRecord.elapsedSeconds,
+            submittedAttempt: savedRecord,
           }
         : curr
     );
   };
 
-  const handleUpdateSubmittedAttempt = (record: AttemptRecord) => {
-    const nextAttempts = updateAttempt(record);
-    setAttempts(nextAttempts);
+  const handleUpdateSubmittedAttempt = async (record: AttemptRecord) => {
+    if (user?.role === 'teacher') {
+      try {
+        const res = await teacherApi.gradeAttempt(record);
+        record = res.attempt;
+      } catch {
+        // ignore
+      }
+    } else if (user?.role === 'student') {
+      try {
+        const res = await studentDataApi.updateAttempt(record);
+        record = res.attempt;
+      } catch {
+        // ignore
+      }
+      setAttempts((prev) => prev.map((a) => (a.id === record.id ? record : a)));
+    }
+
     setActive((curr) =>
       curr
         ? {
@@ -150,45 +271,77 @@ export function App() {
   };
 
   const handleBackHome = () => {
-    setDrafts(loadDrafts());
     setActive(null);
+    if (user?.role === 'student') {
+      loadStudentData();
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleClearHistory = () => {
-    clearAllAttempts();
-    setAttempts([]);
-  };
-
-  if (!active) {
+  if (authLoading) {
     return (
-      <Dashboard
-        exams={EXAMS}
-        drafts={drafts}
-        attempts={attempts}
-        onStartExam={handleStartExam}
-        onReviewAttempt={handleReviewAttempt}
-        onClearHistory={handleClearHistory}
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 text-sm font-medium text-slate-500">
+        Đang tải hệ thống...
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <LoginScreen
+        setupRequired={setupRequired}
+        initialError={authError}
+        onAuthenticated={handleAuthenticated}
       />
     );
   }
 
   return (
-    <ExamWorkspace
-      exam={EXAM_MAP[active.examId]}
-      mode={active.mode}
-      initialAnswers={active.initialAnswers}
-      initialElapsedSeconds={active.elapsedSeconds}
-      startedAt={active.startedAt}
-      submittedAttempt={active.submittedAttempt}
-      shuffleMcq={active.shuffleMcq}
-      onlyQuestionIds={active.onlyQuestionIds}
-      onAnswersChange={handleAnswersChange}
-      onSubmitAttempt={handleSubmitAttempt}
-      onUpdateSubmittedAttempt={handleUpdateSubmittedAttempt}
-      onRestartExam={handleRestartExam}
-      onBackHome={handleBackHome}
-    />
+    <>
+      {active ? (
+        <ExamWorkspace
+          exam={EXAM_MAP[active.examId]}
+          mode={active.mode}
+          initialAnswers={active.initialAnswers}
+          initialElapsedSeconds={active.elapsedSeconds}
+          startedAt={active.startedAt}
+          submittedAttempt={active.submittedAttempt}
+          shuffleMcq={active.shuffleMcq}
+          onlyQuestionIds={active.onlyQuestionIds}
+          isTeacherReview={active.isTeacherReview}
+          reviewStudentLabel={active.reviewStudentLabel}
+          onAnswersChange={handleAnswersChange}
+          onSubmitAttempt={handleSubmitAttempt}
+          onUpdateSubmittedAttempt={handleUpdateSubmittedAttempt}
+          onRestartExam={handleRestartExam}
+          onBackHome={handleBackHome}
+        />
+      ) : user.role === 'teacher' ? (
+        <TeacherDashboard
+          user={user}
+          exams={EXAMS}
+          onReviewStudentAttempt={handleReviewStudentAttempt}
+          onOpenTeachingExam={(examId) => handleStartExam(examId, 'practice')}
+          onOpenChangePassword={() => setShowChangePassword(true)}
+          onLogout={handleLogout}
+        />
+      ) : (
+        <Dashboard
+          user={user}
+          exams={EXAMS}
+          drafts={drafts}
+          attempts={attempts}
+          onStartExam={handleStartExam}
+          onReviewAttempt={handleReviewAttempt}
+          onOpenChangePassword={() => setShowChangePassword(true)}
+          onLogout={handleLogout}
+        />
+      )}
+
+      {showChangePassword && (
+        <ChangePasswordModal onClose={() => setShowChangePassword(false)} />
+      )}
+    </>
   );
 }
 

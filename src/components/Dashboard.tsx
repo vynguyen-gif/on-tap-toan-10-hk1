@@ -6,18 +6,26 @@ import {
   Clock,
   FileText,
   History,
+  KeyRound,
+  LogOut,
   Play,
   RotateCcw,
   Shuffle,
-  Sparkles,
   Target,
-  Trash2,
+  User as UserIcon,
 } from 'lucide-react';
-import type { AttemptRecord, ExamData, ExamId, PracticeMode } from '../types/exam';
-import type { DraftSession } from '../utils/storage';
+import type {
+  AttemptRecord,
+  DraftSession,
+  ExamData,
+  ExamId,
+  PracticeMode,
+  UserProfile,
+} from '../types/exam';
 import { formatScoreVi } from '../utils/grading';
 
 interface DashboardProps {
+  user: UserProfile;
   exams: ExamData[];
   drafts: Partial<Record<ExamId, DraftSession>>;
   attempts: AttemptRecord[];
@@ -27,7 +35,8 @@ interface DashboardProps {
     options?: { resume?: boolean; shuffleMcq?: boolean; onlyQuestionIds?: string[] }
   ) => void;
   onReviewAttempt: (attempt: AttemptRecord) => void;
-  onClearHistory: () => void;
+  onOpenChangePassword: () => void;
+  onLogout: () => void;
 }
 
 function formatDuration(sec: number): string {
@@ -46,12 +55,14 @@ function formatDateTime(ts: number): string {
 }
 
 export const Dashboard: React.FC<DashboardProps> = ({
+  user,
   exams,
   drafts,
   attempts,
   onStartExam,
   onReviewAttempt,
-  onClearHistory,
+  onOpenChangePassword,
+  onLogout,
 }) => {
   const [shuffleMap, setShuffleMap] = React.useState<Record<ExamId, boolean>>({
     'de-01': false,
@@ -60,92 +71,57 @@ export const Dashboard: React.FC<DashboardProps> = ({
     'de-04': false,
   });
 
-  const totalAttempts = attempts.length;
-  const bestOverall =
-    attempts.length > 0 ? Math.max(...attempts.map((a) => a.totalScore)) : null;
-
-  const totalFigures = exams.reduce((sum, ex) => {
-    const allQ = [...ex.part1, ...ex.part2, ...ex.part3, ...ex.part4];
-    return sum + allQ.filter((q) => Boolean(q.figureId)).length;
-  }, 0);
-
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-50 via-white to-indigo-50/30">
-      {/* Hero Banner */}
-      <header className="relative overflow-hidden border-b border-slate-200/80 bg-white">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,_rgba(79,70,229,0.08),_transparent_55%)] pointer-events-none" />
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10 relative">
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
-            <div className="max-w-2xl">
-              <div className="inline-flex items-center gap-2 rounded-full bg-indigo-50 border border-indigo-200/80 px-3 py-1 text-xs font-semibold text-indigo-700 mb-3">
-                <Sparkles className="w-3.5 h-3.5" />
-                Năm học 2026 – 2027 • Bộ 4 Đề Chuẩn Cấu Trúc Mới
-              </div>
-              <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-900">
-                Ôn tập Cuối Học kì I – <span className="text-indigo-600">Toán 10</span>
-              </h1>
-              <p className="mt-2.5 text-sm sm:text-base text-slate-600 leading-relaxed">
-                Hệ thống luyện tập tương tác đầy đủ <strong>4 đề thi (88 câu hỏi)</strong> kèm{' '}
-                <strong>{totalFigures} hình vẽ hình học trực quan</strong>, lời giải từng bước và thang
-                điểm chi tiết. Em có thể chọn từng đề để luyện tập tự do hoặc thi thử 90 phút lặp đi lặp
-                lại nhiều lần.
-              </p>
-            </div>
-
-            {/* Quick Summary Stats */}
-            <div className="grid grid-cols-3 gap-3 shrink-0">
-              <div className="rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-center">
-                <div className="text-xl sm:text-2xl font-extrabold text-indigo-600">4 Đề</div>
-                <div className="text-[11px] font-medium text-slate-500 mt-0.5">88 câu đầy đủ</div>
-              </div>
-              <div className="rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-center">
-                <div className="text-xl sm:text-2xl font-extrabold text-emerald-600">
-                  {totalAttempts}
-                </div>
-                <div className="text-[11px] font-medium text-slate-500 mt-0.5">Lượt đã luyện</div>
-              </div>
-              <div className="rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-center">
-                <div className="text-xl sm:text-2xl font-extrabold text-amber-600">
-                  {bestOverall !== null ? `${formatScoreVi(bestOverall)}đ` : '—'}
-                </div>
-                <div className="text-[11px] font-medium text-slate-500 mt-0.5">Điểm cao nhất</div>
-              </div>
-            </div>
+      {/* Compact Top Bar */}
+      <header className="border-b border-slate-200/80 bg-white">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900">
+              Ôn tập Cuối Học kì I – <span className="text-indigo-600">Toán 10</span>
+            </h1>
           </div>
 
-          {/* Exam Structure Strip */}
-          <div className="mt-6 grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-            <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 px-3 py-2">
-              <span className="font-bold text-slate-800">Phần I (3,0đ):</span>{' '}
-              <span className="text-slate-600">12 câu Trắc nghiệm</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-2 rounded-xl border border-indigo-200/80 bg-indigo-50/60 px-3 py-1.5 text-xs font-semibold text-indigo-900">
+              <UserIcon className="w-3.5 h-3.5 text-indigo-600" />
+              <span>{user.fullName}</span>
+              {user.className && (
+                <span className="rounded-md bg-white px-1.5 py-0.5 text-[11px] font-bold text-indigo-700 border border-indigo-100">
+                  {user.className}
+                </span>
+              )}
             </div>
-            <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 px-3 py-2">
-              <span className="font-bold text-slate-800">Phần II (2,0đ):</span>{' '}
-              <span className="text-slate-600">2 câu Đúng/Sai (8 ý)</span>
-            </div>
-            <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 px-3 py-2">
-              <span className="font-bold text-slate-800">Phần III (2,0đ):</span>{' '}
-              <span className="text-slate-600">4 câu Trả lời ngắn</span>
-            </div>
-            <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 px-3 py-2">
-              <span className="font-bold text-slate-800">Phần IV (3,0đ):</span>{' '}
-              <span className="text-slate-600">4 câu Tự luận (có barem)</span>
-            </div>
+
+            <button
+              type="button"
+              onClick={onOpenChangePassword}
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-600 cursor-pointer"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              Đổi mật khẩu
+            </button>
+
+            <button
+              type="button"
+              onClick={onLogout}
+              className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50/60 hover:bg-rose-100 px-2.5 py-1.5 text-xs font-semibold text-rose-700 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Đăng xuất
+            </button>
           </div>
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-10">
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-8">
         {/* 4 Exam Cards */}
         <section>
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-lg sm:text-xl font-bold text-slate-900 flex items-center gap-2">
+            <h2 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
               <BookOpen className="w-5 h-5 text-indigo-600" />
               Chọn đề ôn tập
             </h2>
-            <span className="text-xs text-slate-500">
-              Tiến độ làm bài tự động lưu trên trình duyệt
-            </span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -157,15 +133,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   ? Math.max(...examAttempts.map((a) => a.totalScore))
                   : null;
               const draft = drafts[exam.id];
-              const figCount = [...exam.part1, ...exam.part2, ...exam.part3, ...exam.part4].filter(
-                (q) => Boolean(q.figureId)
-              ).length;
               const wrongCount = latestAttempt?.wrongQuestionIds.length ?? 0;
 
               return (
                 <div
                   key={exam.id}
-                  className="group rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs hover:shadow-md hover:border-indigo-200 transition-all flex flex-col justify-between"
+                  className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs hover:shadow-md hover:border-indigo-200 transition-all flex flex-col justify-between"
                 >
                   <div>
                     <div className="flex items-start justify-between gap-3">
@@ -176,9 +149,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         <h3 className="mt-2.5 text-lg font-bold text-slate-900">
                           {exam.title}
                         </h3>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                          22 câu hỏi • 90 phút • {figCount} hình vẽ minh họa
-                        </p>
                       </div>
 
                       {bestScore !== null ? (
@@ -193,15 +163,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       ) : (
                         <div className="text-right shrink-0 rounded-xl bg-slate-50 border border-slate-200 px-3 py-1.5">
                           <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                            Lượt làm
+                            Trạng thái
                           </div>
-                          <div className="text-sm font-bold text-slate-700">Chưa làm</div>
+                          <div className="text-xs font-bold text-slate-700 mt-0.5">Chưa làm</div>
                         </div>
                       )}
                     </div>
 
                     {/* Topic Pills */}
-                    <div className="mt-3.5 flex flex-wrap gap-1.5">
+                    <div className="mt-3 flex flex-wrap gap-1.5">
                       {exam.topics.map((t) => (
                         <span
                           key={t}
@@ -212,7 +182,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       ))}
                     </div>
 
-                    {/* Shuffle Option for Repeated Practice */}
+                    {/* Shuffle Option */}
                     <div className="mt-4 flex items-center justify-between rounded-xl bg-slate-50 border border-slate-100 px-3 py-2">
                       <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
                         <input
@@ -227,7 +197,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                           className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                         />
                         <Shuffle className="w-3.5 h-3.5 text-slate-500" />
-                        Trộn đáp án A/B/C/D (chống học vẹt)
+                        Trộn đáp án A/B/C/D
                       </label>
                       {examAttempts.length > 0 && (
                         <span className="text-[11px] font-semibold text-indigo-600">
@@ -305,18 +275,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <h2 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
               <History className="w-5 h-5 text-indigo-600" />
-              Lịch sử làm bài ({attempts.length})
+              Lịch sử làm bài của em ({attempts.length})
             </h2>
-            {attempts.length > 0 && (
-              <button
-                type="button"
-                onClick={onClearHistory}
-                className="inline-flex items-center gap-1 text-xs font-medium text-rose-600 hover:text-rose-700 cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                Xóa lịch sử
-              </button>
-            )}
           </div>
 
           {attempts.length === 0 ? (
