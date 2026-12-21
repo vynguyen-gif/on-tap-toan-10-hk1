@@ -1,15 +1,4 @@
 export type ExamId = 'de-01' | 'de-02' | 'de-03' | 'de-04';
-export type UserRole = 'teacher' | 'student';
-
-export interface UserProfile {
-  id: string;
-  username: string;
-  role: UserRole;
-  fullName: string;
-  className: string;
-  active: boolean;
-  createdAt: number;
-}
 
 export interface DataTable {
   headers: string[];
@@ -126,7 +115,6 @@ export interface UserAnswerState {
 
 export interface AttemptRecord {
   id: string;
-  userId?: string;
   examId: ExamId;
   mode: PracticeMode;
   startedAt: number;
@@ -140,12 +128,6 @@ export interface AttemptRecord {
   autoGradedScore: number;
   answers: UserAnswerState;
   wrongQuestionIds: string[];
-}
-
-export interface TeacherAttemptRecord extends AttemptRecord {
-  studentName: string;
-  studentUsername: string;
-  className: string;
 }
 
 export interface DraftSession {

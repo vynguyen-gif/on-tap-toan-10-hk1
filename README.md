@@ -1,19 +1,18 @@
-# Ôn tập Cuối Học kì I – Toán 10 (Tương tác + Tài khoản Học sinh & Giáo viên)
+# Ôn tập Cuối Học kì I – Toán 10 (4 Đề Tương Tác)
 
-Website luyện thi tương tác cho **4 đề ôn tập Cuối Học kì I môn Toán lớp 10** (88 câu hỏi + 45 hình vẽ SVG), có hệ thống **tài khoản & mật khẩu riêng tư cho từng học sinh** và **giao diện Giáo viên** quản lý lớp học.
+Website luyện thi tương tác cho **4 đề ôn tập Cuối Học kì I môn Toán lớp 10** (88 câu hỏi + 45 hình vẽ SVG), cho phép học sinh truy cập trực tiếp không cần tài khoản hay mật khẩu.
 
-## Hai giao diện tách biệt
+## Tính năng chính
 
-- **Giao diện Học sinh**:
-  - Đăng nhập bằng tài khoản & mật khẩu riêng do giáo viên cấp, bảo mật toàn bộ điểm số và lịch sử cá nhân.
-  - Chọn luyện tập tự do hoặc thi thử 90 phút trên 4 đề (`Đề số 01` – `Đề số 04`), trộn đáp án A/B/C/D, ôn lại câu sai, tự chấm Tự luận Phần IV theo barem.
-- **Giao diện Giáo viên**:
-  - **Tài khoản học sinh**: Cấp từng tài khoản hoặc **tạo hàng loạt cả lớp** (xuất CSV danh sách tài khoản + mật khẩu), đặt lại mật khẩu, khóa/mở khóa tài khoản.
-  - **Kết quả & Thống kê lớp**: Lọc theo lớp/đề, xem điểm TB, thống kê câu hay sai nhất, mở chi tiết bài làm của từng học sinh và chấm lại điểm Phần IV.
-  - **Xem đề & Giảng dạy**: Trình chiếu 4 đề kèm hình vẽ SVG (`Hình giải`) và đáp án chi tiết ngay trên lớp.
+- **Truy cập trực tiếp không cần đăng nhập**: Mở web là chọn đề và luyện tập ngay; kết quả, điểm cao nhất và bài làm dở được lưu tự động trên trình duyệt (`localStorage`).
+- **Chọn đề & chế độ linh hoạt**:
+  - Dropdown chọn nhanh **Đề số 01 – Đề số 04** (đổi trực tiếp cả khi đang luyện tập).
+  - Chế độ **Luyện tập tự do** (xem **Từng câu** với thanh `Câu trước` / `Kiểm tra đáp án` / `Câu tiếp`, hoặc xem **Cả đề**), **Thi thử tính giờ 90 phút**, **Trộn đáp án A/B/C/D**, và **Ôn lại các câu chưa đúng**.
+  - Đầy đủ công thức KaTeX, bảng số liệu thống kê, **45 hình vẽ SVG chính xác theo tọa độ** kèm nút bật/tắt **Hình giải**, và tự chấm điểm **Tự luận Phần IV** theo từng ý barem.
 
-## Cấu trúc kỹ thuật
+## Phát triển cục bộ
 
-- **Frontend**: React 19 + TypeScript + Tailwind CSS v4 + KaTeX (`src/`).
-- **Backend API**: Vercel Functions (`api/auth.ts`, `api/attempts.ts`, `api/drafts.ts`, `api/teacher.ts`) dùng chung logic từ `server/` + **Neon Postgres** (`@neondatabase/serverless`), băm mật khẩu bằng `scrypt` và phiên đăng nhập qua cookie `HttpOnly` ký HMAC-SHA256 (`AUTH_SECRET`).
-- **Phát triển cục bộ**: `npm install && npm run dev` (middleware trong `server/viteApiPlugin.ts` tự dùng lưu trữ cục bộ `.vercel/local-dev-db.json` khi không có `DATABASE_URL`).
+```bash
+npm install
+npm run dev
+```
