@@ -33,6 +33,7 @@ interface ExamWorkspaceProps {
   exam: ExamData;
   mode: PracticeMode;
   initialViewMode?: WorkspaceViewMode;
+  initialQuestionId?: string;
   initialAnswers: UserAnswerState;
   initialElapsedSeconds: number;
   startedAt: number;
@@ -80,6 +81,7 @@ export const ExamWorkspace: React.FC<ExamWorkspaceProps> = ({
   exam,
   mode,
   initialViewMode,
+  initialQuestionId,
   initialAnswers,
   initialElapsedSeconds,
   startedAt,
@@ -102,7 +104,7 @@ export const ExamWorkspace: React.FC<ExamWorkspaceProps> = ({
   const [submitted, setSubmitted] = useState<boolean>(Boolean(submittedAttempt));
   const [partFilter, setPartFilter] = useState<PartFilter>('all');
   const [viewMode, setViewMode] = useState<WorkspaceViewMode>(defaultViewMode);
-  const [activeQuestionId, setActiveQuestionId] = useState<string>('');
+  const [activeQuestionId, setActiveQuestionId] = useState<string>(initialQuestionId ?? '');
   const [mobilePaletteOpen, setMobilePaletteOpen] = useState(false);
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
 
@@ -112,7 +114,7 @@ export const ExamWorkspace: React.FC<ExamWorkspaceProps> = ({
     setElapsed(initialElapsedSeconds);
     setSubmitted(Boolean(submittedAttempt));
     setPartFilter('all');
-    setActiveQuestionId('');
+    setActiveQuestionId(initialQuestionId ?? '');
     setViewMode(initialViewMode ?? (mode === 'practice' && !submittedAttempt ? 'single' : 'all'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exam.id, startedAt]);

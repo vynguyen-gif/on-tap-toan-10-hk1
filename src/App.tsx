@@ -22,6 +22,7 @@ interface ActiveSession {
   examId: ExamId;
   mode: PracticeMode;
   viewMode: WorkspaceViewMode;
+  initialQuestionId?: string;
   startedAt: number;
   elapsedSeconds: number;
   initialAnswers: UserAnswerState;
@@ -105,6 +106,7 @@ export function App() {
       shuffleMcq?: boolean;
       onlyQuestionIds?: string[];
       viewMode?: WorkspaceViewMode;
+      initialQuestionId?: string;
     }
   ) => {
     const chosenViewMode: WorkspaceViewMode =
@@ -144,6 +146,7 @@ export function App() {
       examId,
       mode,
       viewMode: chosenViewMode,
+      initialQuestionId: options?.initialQuestionId,
       startedAt: now,
       elapsedSeconds: 0,
       initialAnswers: empty,
@@ -359,6 +362,7 @@ export function App() {
           exam={EXAM_MAP[active.examId]}
           mode={active.mode}
           initialViewMode={active.viewMode}
+          initialQuestionId={active.initialQuestionId}
           initialAnswers={active.initialAnswers}
           initialElapsedSeconds={active.elapsedSeconds}
           startedAt={active.startedAt}
@@ -379,8 +383,8 @@ export function App() {
           user={user}
           exams={EXAMS}
           onReviewStudentAttempt={handleReviewStudentAttempt}
-          onOpenTeachingExam={(examId, viewMode) =>
-            handleStartExam(examId, 'practice', { viewMode })
+          onOpenTeachingExam={(examId, viewMode, initialQuestionId) =>
+            handleStartExam(examId, 'practice', { viewMode, initialQuestionId })
           }
           onOpenChangePassword={() => setShowChangePassword(true)}
           onLogout={handleLogout}

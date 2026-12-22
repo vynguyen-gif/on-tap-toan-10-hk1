@@ -586,7 +586,13 @@ export async function handleTeacherPatch(request: Request): Promise<Response> {
     if (body.action === 'update_student') {
       if (!body.studentId) return jsonResponse({ error: 'Thiếu studentId.' }, 400);
       const patch: Parameters<typeof store.updateUser>[1] = {};
-      if (body.fullName !== undefined) patch.fullName = body.fullName.trim();
+      if (body.fullName !== undefined) {
+        const trimmedName = body.fullName.trim();
+        if (!trimmedName) {
+          return jsonResponse({ error: 'Họ và tên không được để trống.' }, 400);
+        }
+        patch.fullName = trimmedName;
+      }
       if (body.className !== undefined) patch.className = body.className.trim();
       if (body.active !== undefined) patch.active = Boolean(body.active);
       if (body.newPassword !== undefined) {

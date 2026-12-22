@@ -6,10 +6,12 @@ import {
   Check,
   CheckCircle2,
   Download,
+  ExternalLink,
   FileText,
   KeyRound,
   Lock,
   LogOut,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -34,16 +36,43 @@ interface TeacherDashboardProps {
   user: UserProfile;
   exams: ExamData[];
   onReviewStudentAttempt: (attempt: TeacherAttemptRecord) => void;
-  onOpenTeachingExam: (examId: ExamId, viewMode: WorkspaceViewMode) => void;
+  onOpenTeachingExam: (
+    examId: ExamId,
+    viewMode: WorkspaceViewMode,
+    initialQuestionId?: string
+  ) => void;
   onOpenChangePassword: () => void;
   onLogout: () => void;
 }
 
 type TeacherTab = 'students' | 'results' | 'exams';
+type ResultsView = 'attempts' | 'summary';
+type CompletionFilter = 'all' | 'done' | 'not_done';
 
 interface GeneratedCred {
   student: UserProfile;
   plainPassword: string;
+}
+
+const EXAM_IDS: ExamId[] = ['de-01', 'de-02', 'de-03', 'de-04'];
+
+function downloadCsvFile(
+  filename: string,
+  headers: string[],
+  rows: Array<Array<string | number>>
+) {
+  const escapeCell = (val: string | number) => `"${String(val).replace(/"/g, '""')}"`;
+  const csv = [
+    headers.map(escapeCell).join(','),
+    ...rows.map((row) => row.map(escapeCell).join(',')),
+  ].join('\n');
+  const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 function formatDuration(sec: number): string {
@@ -87,14 +116,20 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   const [creatingBatch, setCreatingBatch] = useState(false);
   const [batchResults, setBatchResults] = useState<GeneratedCred[]>([]);
 
-  // Reset password modal
+  // Reset password & Edit student modals
   const [resetTarget, setResetTarget] = useState<UserProfile | null>(null);
   const [resetPasswordVal, setResetPasswordVal] = useState('');
+  const [editTarget, setEditTarget] = useState<UserProfile | null>(null);
+  const [editFullName, setEditFullName] = useState('');
+  const [editClassName, setEditClassName] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
 
   // Filters
   const [studentSearch, setStudentSearch] = useState('');
   const [classFilter, setClassFilter] = useState('all');
   const [examFilter, setExamFilter] = useState<string>('all');
+  const [resultsView, setResultsView] = useState<ResultsView>('summary');
+  const [completionFilter, setCompletionFilter] = useState<CompletionFilter>('all');
   const [teachExamId, setTeachExamId] = useState<ExamId>(exams[0]?.id ?? 'de-01');
   const [teachViewMode, setTeachViewMode] = useState<WorkspaceViewMode>('single');
 
@@ -179,6 +214,57 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
     return { distinctStudents, avgScore, maxScore, topWrong };
   }, [filteredAttempts]);
 
+  const studentSummaries = useMemo(() => {
+    return filteredStudents.map((stu) => {
+      const stuAllAttempts = attempts.filter((a) => a.userId === stu.id);
+      const relevantAttempts =
+        examFilter === 'all'
+          ? stuAllAttempts
+          : stuAllAttempts.filter((a) => a.examId === examFilter);
+
+      const bestByExam: Partial<Record<ExamId, TeacherAttemptRecord>> = {};
+      for (const exId of EXAM_IDS) {
+        const list = stuAllAttempts.filter((a) => a.examId === exId);
+        if (list.length > 0) {
+          bestByExam[exId] = list.reduce((best, cur) =>
+            cur.totalScore > best.totalScore ? cur : best
+          );
+        }
+      }
+
+      const bestScores = EXAM_IDS.map((exId) => bestByExam[exId]?.totalScore).filter(
+        (s): s is number => typeof s === 'number'
+      );
+      const avgBest =
+        bestScores.length > 0
+          ? bestScores.reduce((acc, s) => acc + s, 0) / bestScores.length
+          : null;
+
+      return {
+        student: stu,
+        relevantCount: relevantAttempts.length,
+        hasDoneRelevant: relevantAttempts.length > 0,
+        bestByExam,
+        avgBest,
+      };
+    });
+  }, [filteredStudents, attempts, examFilter]);
+
+  const notDoneStudents = useMemo(
+    () => studentSummaries.filter((item) => !item.hasDoneRelevant).map((item) => item.student),
+    [studentSummaries]
+  );
+
+  const filteredStudentSummaries = useMemo(() => {
+    if (completionFilter === 'done') {
+      return studentSummaries.filter((item) => item.hasDoneRelevant);
+    }
+    if (completionFilter === 'not_done') {
+      return studentSummaries.filter((item) => !item.hasDoneRelevant);
+    }
+    return studentSummaries;
+  }, [studentSummaries, completionFilter]);
+
   const handleCreateSingle = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -242,20 +328,43 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   };
 
   const handleDownloadCsv = (rows: GeneratedCred[]) => {
-    const header = 'Ho va ten,Lop,Ten dang nhap,Mat khau\n';
-    const body = rows
-      .map(
-        (r) =>
-          `"${r.student.fullName.replace(/"/g, '""')}","${r.student.className.replace(/"/g, '""')}","${r.student.username}","${r.plainPassword}"`
-      )
-      .join('\n');
-    const blob = new Blob(['\uFEFF' + header + body], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'danh-sach-tai-khoan-hoc-sinh.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCsvFile(
+      'danh-sach-tai-khoan-hoc-sinh.csv',
+      ['Ho va ten', 'Lop', 'Ten dang nhap', 'Mat khau'],
+      rows.map((r) => [r.student.fullName, r.student.className, r.student.username, r.plainPassword])
+    );
+  };
+
+  const handleDownloadScoreboardCsv = () => {
+    const scopeSuffix =
+      classFilter !== 'all' ? `-${classFilter.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` : '';
+    downloadCsvFile(
+      `bang-diem-toan-10-hk1${scopeSuffix}.csv`,
+      [
+        'Ho va ten',
+        'Lop',
+        'Ten dang nhap',
+        'Trang thai tai khoan',
+        'So luot nop',
+        'De 01 (Cao nhat)',
+        'De 02 (Cao nhat)',
+        'De 03 (Cao nhat)',
+        'De 04 (Cao nhat)',
+        'Diem TB cac de da lam',
+      ],
+      filteredStudentSummaries.map(({ student: s, relevantCount, bestByExam, avgBest }) => [
+        s.fullName,
+        s.className || '',
+        s.username,
+        s.active ? 'Hoat dong' : 'Da khoa',
+        relevantCount,
+        bestByExam['de-01'] ? formatScoreVi(bestByExam['de-01'].totalScore) : 'Chua lam',
+        bestByExam['de-02'] ? formatScoreVi(bestByExam['de-02'].totalScore) : 'Chua lam',
+        bestByExam['de-03'] ? formatScoreVi(bestByExam['de-03'].totalScore) : 'Chua lam',
+        bestByExam['de-04'] ? formatScoreVi(bestByExam['de-04'].totalScore) : 'Chua lam',
+        avgBest !== null ? formatScoreVi(avgBest) : '—',
+      ])
+    );
   };
 
   const handleToggleActive = async (stu: UserProfile) => {
@@ -267,6 +376,33 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
       setStudents((prev) => prev.map((s) => (s.id === stu.id ? student : s)));
     } catch (err) {
       setError((err as Error).message);
+    }
+  };
+
+  const handleConfirmEditStudent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editTarget) return;
+    setError('');
+    setSavingEdit(true);
+    try {
+      const { student } = await teacherApi.updateStudent({
+        studentId: editTarget.id,
+        fullName: editFullName,
+        className: editClassName,
+      });
+      setStudents((prev) => prev.map((s) => (s.id === editTarget.id ? student : s)));
+      setAttempts((prev) =>
+        prev.map((a) =>
+          a.userId === editTarget.id
+            ? { ...a, studentName: student.fullName, className: student.className }
+            : a
+        )
+      );
+      setEditTarget(null);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -634,6 +770,19 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                               <button
                                 type="button"
                                 onClick={() => {
+                                  setEditTarget(stu);
+                                  setEditFullName(stu.fullName);
+                                  setEditClassName(stu.className);
+                                }}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-2 py-1 text-xs font-medium text-slate-700 cursor-pointer"
+                                title="Sửa họ tên / lớp"
+                              >
+                                <Pencil className="w-3 h-3" />
+                                Sửa
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
                                   setResetTarget(stu);
                                   setResetPasswordVal('');
                                 }}
@@ -677,55 +826,101 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
 
         {/* TAB 2: CLASS RESULTS & ANALYTICS */}
         {tab === 'results' && (
-          <div className="space-y-6">
-            {/* Filters */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  value={classFilter}
-                  onChange={(e) => setClassFilter(e.target.value)}
-                  className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 outline-none"
-                >
-                  <option value="all">Tất cả lớp</option>
-                  {classOptions.map((c) => (
-                    <option key={c} value={c}>
-                      Lớp {c}
-                    </option>
-                  ))}
-                </select>
+          <div className="space-y-5">
+            {/* Filters & CSV Export */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="Lọc theo lớp"
+                    value={classFilter}
+                    onChange={(e) => setClassFilter(e.target.value)}
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 outline-none cursor-pointer"
+                  >
+                    <option value="all">Tất cả lớp</option>
+                    {classOptions.map((c) => (
+                      <option key={c} value={c}>
+                        Lớp {c}
+                      </option>
+                    ))}
+                  </select>
 
-                <select
-                  value={examFilter}
-                  onChange={(e) => setExamFilter(e.target.value)}
-                  className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 outline-none"
-                >
-                  <option value="all">Tất cả 4 đề</option>
-                  {exams.map((ex) => (
-                    <option key={ex.id} value={ex.id}>
-                      {ex.code}
-                    </option>
-                  ))}
-                </select>
+                  <select
+                    aria-label="Lọc theo đề"
+                    value={examFilter}
+                    onChange={(e) => setExamFilter(e.target.value)}
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 outline-none cursor-pointer"
+                  >
+                    <option value="all">Tất cả 4 đề</option>
+                    {exams.map((ex) => (
+                      <option key={ex.id} value={ex.id}>
+                        {ex.code}
+                      </option>
+                    ))}
+                  </select>
 
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={studentSearch}
-                    onChange={(e) => setStudentSearch(e.target.value)}
-                    placeholder="Tìm học sinh..."
-                    className="rounded-xl border border-slate-200 pl-8 pr-3 py-2 text-xs outline-none focus:border-indigo-500"
-                  />
+                  <select
+                    aria-label="Lọc trạng thái làm bài"
+                    value={completionFilter}
+                    onChange={(e) => {
+                      const val = e.target.value as CompletionFilter;
+                      setCompletionFilter(val);
+                      if (val === 'not_done') {
+                        setResultsView('summary');
+                      }
+                    }}
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 outline-none cursor-pointer"
+                  >
+                    <option value="all">Tất cả HS ({studentSummaries.length})</option>
+                    <option value="done">
+                      Đã làm ({studentSummaries.length - notDoneStudents.length})
+                    </option>
+                    <option value="not_done">Chưa làm ({notDoneStudents.length})</option>
+                  </select>
+
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={studentSearch}
+                      onChange={(e) => setStudentSearch(e.target.value)}
+                      placeholder="Tìm học sinh..."
+                      className="rounded-xl border border-slate-200 pl-8 pr-3 py-2 text-xs outline-none focus:border-indigo-500"
+                    />
+                  </div>
                 </div>
+
+                <button
+                  type="button"
+                  disabled={filteredStudentSummaries.length === 0}
+                  onClick={handleDownloadScoreboardCsv}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-3.5 py-2 text-xs font-bold shadow-2xs cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Xuất CSV bảng điểm
+                </button>
               </div>
 
-              <div className="grid grid-cols-3 gap-3 text-center">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
                 <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-1.5">
-                  <div className="text-[10px] text-slate-500 font-semibold">HS tham gia</div>
+                  <div className="text-[10px] text-slate-500 font-semibold">HS đã làm</div>
                   <div className="text-sm font-extrabold text-slate-900">
                     {analytics.distinctStudents}
                   </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResultsView('summary');
+                    setCompletionFilter('not_done');
+                  }}
+                  className="rounded-xl bg-rose-50/70 hover:bg-rose-100/70 border border-rose-200 px-3 py-1.5 transition-colors cursor-pointer"
+                >
+                  <div className="text-[10px] text-rose-700 font-semibold">HS chưa làm</div>
+                  <div className="text-sm font-extrabold text-rose-700">
+                    {notDoneStudents.length}
+                  </div>
+                </button>
                 <div className="rounded-xl bg-indigo-50 border border-indigo-200 px-3 py-1.5">
                   <div className="text-[10px] text-indigo-700 font-semibold">Điểm TB</div>
                   <div className="text-sm font-extrabold text-indigo-700">
@@ -741,31 +936,183 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
               </div>
             </div>
 
-            {/* Top Wrong Questions */}
+            {/* Unattempted Students Strip */}
+            {notDoneStudents.length > 0 && (
+              <div className="rounded-2xl border border-rose-200 bg-rose-50/50 p-4 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wide text-rose-800">
+                    Chưa làm{' '}
+                    {examFilter === 'all'
+                      ? 'đề nào'
+                      : exams.find((e) => e.id === examFilter)?.code ?? examFilter}{' '}
+                    ({notDoneStudents.length} em)
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResultsView('summary');
+                      setCompletionFilter('not_done');
+                    }}
+                    className="text-xs font-bold text-rose-700 hover:underline cursor-pointer"
+                  >
+                    Lọc danh sách chưa làm →
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {notDoneStudents.slice(0, 18).map((s) => (
+                    <span
+                      key={s.id}
+                      className="inline-flex items-center gap-1 rounded-lg bg-white border border-rose-200/80 px-2.5 py-1 text-xs font-medium text-slate-700"
+                    >
+                      {s.fullName}
+                      {s.className && (
+                        <span className="text-[10px] font-bold text-rose-700">({s.className})</span>
+                      )}
+                    </span>
+                  ))}
+                  {notDoneStudents.length > 18 && (
+                    <span className="inline-flex items-center rounded-lg bg-rose-100 px-2.5 py-1 text-xs font-bold text-rose-800">
+                      +{notDoneStudents.length - 18} em nữa
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Top Wrong Questions (Clickable -> Direct Projector Question) */}
             {analytics.topWrong.length > 0 && (
               <div className="rounded-2xl border border-amber-200 bg-amber-50/50 p-4 space-y-2.5">
-                <h3 className="text-xs font-bold uppercase tracking-wide text-amber-800">
-                  Các câu học sinh hay làm sai nhất (gợi ý ôn lại trên lớp)
-                </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wide text-amber-800">
+                    Các câu học sinh hay làm sai nhất (bấm vào câu để mở chiếu chữa bài)
+                  </h3>
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                   {analytics.topWrong.map((w) => (
-                    <div
+                    <button
                       key={`${w.examId}-${w.qId}`}
-                      className="rounded-xl bg-white border border-amber-200/80 px-3 py-2 text-xs flex items-center justify-between gap-2"
+                      type="button"
+                      onClick={() => onOpenTeachingExam(w.examId, 'single', w.qId)}
+                      title="Mở câu này lên bảng chiếu ở chế độ Từng câu"
+                      className="rounded-xl bg-white hover:bg-indigo-50/50 border border-amber-200/80 hover:border-indigo-400 px-3 py-2 text-xs flex items-center justify-between gap-2 text-left transition-colors cursor-pointer group"
                     >
-                      <span className="font-medium text-slate-700 truncate">
+                      <span className="font-medium text-slate-700 group-hover:text-indigo-700 truncate">
                         {describeQuestion(w.examId, w.qId)}
                       </span>
-                      <span className="font-bold text-rose-600 shrink-0">{w.count} lượt sai</span>
-                    </div>
+                      <span className="inline-flex items-center gap-1 font-bold text-rose-600 shrink-0">
+                        {w.count} lượt sai
+                        <ExternalLink className="w-3 h-3 text-slate-400 group-hover:text-indigo-600" />
+                      </span>
+                    </button>
                   ))}
                 </div>
               </div>
             )}
 
-            {/* Attempts Table */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-              {filteredAttempts.length === 0 ? (
+            {/* Results View Switcher + Table */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-100 pb-3">
+                <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setResultsView('summary')}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                      resultsView === 'summary'
+                        ? 'bg-white text-indigo-700 shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Bảng điểm theo học sinh ({filteredStudentSummaries.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setResultsView('attempts')}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                      resultsView === 'attempts'
+                        ? 'bg-white text-indigo-700 shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Lịch sử nộp bài ({filteredAttempts.length})
+                  </button>
+                </div>
+
+                {completionFilter !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={() => setCompletionFilter('all')}
+                    className="text-xs font-semibold text-indigo-600 hover:underline cursor-pointer"
+                  >
+                    Bỏ lọc trạng thái
+                  </button>
+                )}
+              </div>
+
+              {resultsView === 'summary' ? (
+                filteredStudentSummaries.length === 0 ? (
+                  <div className="py-10 text-center text-sm text-slate-500">
+                    Không có học sinh nào khớp bộ lọc hiện tại.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-slate-200 text-xs font-semibold uppercase text-slate-500">
+                          <th className="py-2.5 pr-3">Học sinh</th>
+                          <th className="py-2.5 px-2 text-center">Đề 01</th>
+                          <th className="py-2.5 px-2 text-center">Đề 02</th>
+                          <th className="py-2.5 px-2 text-center">Đề 03</th>
+                          <th className="py-2.5 px-2 text-center">Đề 04</th>
+                          <th className="py-2.5 px-2 text-center">Lượt</th>
+                          <th className="py-2.5 pl-2 text-right">Điểm TB</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {filteredStudentSummaries.map(
+                          ({ student: s, relevantCount, bestByExam, avgBest }) => (
+                            <tr key={s.id} className="hover:bg-slate-50/80">
+                              <td className="py-3 pr-3">
+                                <div className="font-semibold text-slate-800">{s.fullName}</div>
+                                <div className="text-[11px] text-slate-400">
+                                  {s.className ? `Lớp ${s.className} • ` : ''}
+                                  {s.username}
+                                </div>
+                              </td>
+                              {EXAM_IDS.map((exId) => {
+                                const bestAtt = bestByExam[exId];
+                                return (
+                                  <td key={exId} className="py-3 px-2 text-center whitespace-nowrap">
+                                    {bestAtt ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => onReviewStudentAttempt(bestAtt)}
+                                        title="Bấm để xem & chấm bài làm cao nhất"
+                                        className="inline-flex items-center rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2.5 py-1 text-xs font-extrabold text-emerald-700 cursor-pointer"
+                                      >
+                                        {formatScoreVi(bestAtt.totalScore)}
+                                      </button>
+                                    ) : (
+                                      <span className="inline-flex items-center rounded-lg bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-400">
+                                        Chưa làm
+                                      </span>
+                                    )}
+                                  </td>
+                                );
+                              })}
+                              <td className="py-3 px-2 text-center text-xs font-semibold text-slate-600">
+                                {relevantCount}
+                              </td>
+                              <td className="py-3 pl-2 text-right font-extrabold text-indigo-700">
+                                {avgBest !== null ? formatScoreVi(avgBest) : '—'}
+                              </td>
+                            </tr>
+                          )
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                )
+              ) : filteredAttempts.length === 0 ? (
                 <div className="py-10 text-center text-sm text-slate-500">
                   Chưa có học sinh nào nộp bài theo bộ lọc này.
                 </div>
@@ -927,6 +1274,64 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
             );
           })()}
       </main>
+
+      {/* Edit Student Name/Class Modal */}
+      {editTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
+          onClick={() => setEditTarget(null)}
+        >
+          <form
+            onSubmit={handleConfirmEditStudent}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl border border-slate-200 space-y-4"
+          >
+            <div>
+              <h3 className="font-bold text-slate-900">Sửa thông tin học sinh</h3>
+              <p className="text-xs text-slate-400 font-mono mt-0.5">@{editTarget.username}</p>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                Họ và tên *
+              </label>
+              <input
+                type="text"
+                required
+                value={editFullName}
+                onChange={(e) => setEditFullName(e.target.value)}
+                placeholder="Nguyễn Văn An"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Lớp</label>
+              <input
+                type="text"
+                value={editClassName}
+                onChange={(e) => setEditClassName(e.target.value)}
+                placeholder="10A1"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditTarget(null)}
+                className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600 cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={savingEdit}
+                className="rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white px-4 py-2 text-xs font-bold cursor-pointer"
+              >
+                {savingEdit ? 'Đang lưu...' : 'Lưu thay đổi'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Reset Student Password Modal */}
       {resetTarget && (
