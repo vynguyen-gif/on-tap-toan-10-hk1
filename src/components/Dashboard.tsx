@@ -6,10 +6,12 @@ import {
   Clock,
   FileText,
   History,
+  KeyRound,
+  LogOut,
   Play,
   RotateCcw,
   Shuffle,
-  Trash2,
+  User as UserIcon,
 } from 'lucide-react';
 import type {
   AttemptRecord,
@@ -17,11 +19,13 @@ import type {
   ExamData,
   ExamId,
   PracticeMode,
+  UserProfile,
   WorkspaceViewMode,
 } from '../types/exam';
 import { formatScoreVi } from '../utils/grading';
 
 interface DashboardProps {
+  user: UserProfile;
   exams: ExamData[];
   drafts: Partial<Record<ExamId, DraftSession>>;
   attempts: AttemptRecord[];
@@ -36,7 +40,8 @@ interface DashboardProps {
     }
   ) => void;
   onReviewAttempt: (attempt: AttemptRecord) => void;
-  onClearHistory: () => void;
+  onOpenChangePassword: () => void;
+  onLogout: () => void;
 }
 
 function formatDuration(sec: number): string {
@@ -55,12 +60,14 @@ function formatDateTime(ts: number): string {
 }
 
 export const Dashboard: React.FC<DashboardProps> = ({
+  user,
   exams,
   drafts,
   attempts,
   onStartExam,
   onReviewAttempt,
-  onClearHistory,
+  onOpenChangePassword,
+  onLogout,
 }) => {
   const [selectedExamId, setSelectedExamId] = React.useState<ExamId>(exams[0]?.id ?? 'de-01');
   const [selectedAction, setSelectedAction] = React.useState<'practice' | 'exam' | 'wrong'>(
@@ -83,13 +90,42 @@ export const Dashboard: React.FC<DashboardProps> = ({
     <div className="min-h-screen bg-gradient-to-b from-slate-50 via-white to-indigo-50/30">
       {/* Compact Top Bar */}
       <header className="border-b border-slate-200/80 bg-white">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between gap-3">
-          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900">
-            Ôn tập Cuối Học kì I – <span className="text-indigo-600">Toán 10</span>
-          </h1>
-          <span className="rounded-lg bg-indigo-50 border border-indigo-100 px-2.5 py-1 text-xs font-semibold text-indigo-700 shrink-0">
-            4 đề • 88 câu
-          </span>
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900">
+              Ôn tập Cuối Học kì I – <span className="text-indigo-600">Toán 10</span>
+            </h1>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-2 rounded-xl border border-indigo-200/80 bg-indigo-50/60 px-3 py-1.5 text-xs font-semibold text-indigo-900">
+              <UserIcon className="w-3.5 h-3.5 text-indigo-600" />
+              <span>{user.fullName}</span>
+              {user.className && (
+                <span className="rounded-md bg-white px-1.5 py-0.5 text-[11px] font-bold text-indigo-700 border border-indigo-100">
+                  {user.className}
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={onOpenChangePassword}
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-600 cursor-pointer"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              Đổi mật khẩu
+            </button>
+
+            <button
+              type="button"
+              onClick={onLogout}
+              className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50/60 hover:bg-rose-100 px-2.5 py-1.5 text-xs font-semibold text-rose-700 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Đăng xuất
+            </button>
+          </div>
         </div>
       </header>
 
@@ -306,16 +342,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <History className="w-5 h-5 text-indigo-600" />
               Lịch sử làm bài của em ({attempts.length})
             </h2>
-            {attempts.length > 0 && (
-              <button
-                type="button"
-                onClick={onClearHistory}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 px-2.5 py-1 text-xs font-semibold text-slate-500 transition-colors cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                Xóa lịch sử
-              </button>
-            )}
           </div>
 
           {attempts.length === 0 ? (
